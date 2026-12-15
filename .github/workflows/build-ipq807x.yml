@@ -111,8 +111,8 @@ jobs:
           git fetch --depth 1 origin "${BASE_REF}"
           git checkout "${BASE_REF}"
           git rev-parse HEAD
-          # Sanity: this must be the NSS tree (qca-nss-dp in qualcommax defaults).
-          grep -q 'qca-nss-dp' target/linux/qualcommax/Makefile || { echo '::error::Base tree is not the NSS tree (no qca-nss-dp in qualcommax Makefile)'; exit 1; }
+          # Sanity: this must be the PPE-NSS tree (ppe-help in qualcommax defaults).
+          grep -q 'ppe-help' target/linux/qualcommax/Makefile || { echo '::error::Base tree is not the PPE-NSS tree (no ppe-help in qualcommax Makefile)'; exit 1; }
           # Record the exact base commit for the release notes.
           echo "BASE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
@@ -264,7 +264,7 @@ jobs:
           # variable" under set -u. Do not merge this back into the
           # DIY step.
           {
-            echo "AgustinLorenzo/openwrt main_nss_wifi_julius (kernel 6.18) @ ${BASE_COMMIT}"
+            echo "AgustinLorenzo/openwrt main_nss_wifi_julius (kernel 7.3) @ ${BASE_COMMIT}"
             echo "luci-theme-argon master @ ${ARGON_THEME_COMMIT}"
             echo "luci-app-argon-config master @ ${ARGON_CONFIG_COMMIT}"
             echo "proxy core latest release @ ${SINGBOX_VERSION}"
@@ -441,7 +441,7 @@ jobs:
             *) HW="${{ env.SHORT }}" ;;
           esac
           # CONFIG_TESTING_KERNEL=y builds KERNEL_TESTING_PATCHVER,
-          # not the Makefile's default KERNEL_PATCHVER (6.18 vs 6.12
+          # not the Makefile's default KERNEL_PATCHVER
           # on the immortalwrt base); the version name must carry
           # the kernel actually built.
           KERNEL=""

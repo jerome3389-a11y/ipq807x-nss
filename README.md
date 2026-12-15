@@ -33,7 +33,7 @@ Xiaomi AX3600 的 OpenWrt 固件，Qualcomm NSS 硬件加速。
 
 ## 编译
 
-底包 AgustinLorenzo/openwrt `main_nss_wifi_julius`（pinned），内核 6.18，NSS 固件 12.5。手动触发或上游变动自动构建测试版（每周一检查）；`main` 出正式版，`test` 出测试版。
+底包 AgustinLorenzo/openwrt `main_nss_wifi_julius`（pinned），内核 7.3，NSS 固件 12.5。手动触发或上游变动自动构建测试版（每周一检查）；`main` 出正式版，`test` 出测试版。
 
 | 输入 | 可选值 | 默认 |
 |---|---|---|

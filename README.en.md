@@ -33,7 +33,7 @@ Public defaults — change them right after flashing.
 
 ## Building
 
-Base AgustinLorenzo/openwrt `main_nss_wifi_julius` (pinned), kernel 6.18, NSS firmware 12.5. Manual dispatch, or automatic beta builds when upstream moves (checked Mondays); `main` publishes stable, `test` publishes beta.
+Base AgustinLorenzo/openwrt `main_nss_wifi_julius` (pinned), kernel 7.3, NSS firmware 12.5. Manual dispatch, or automatic beta builds when upstream moves (checked Mondays); `main` publishes stable, `test` publishes beta.
 
 | Input | Options | Default |
 |---|---|---|
