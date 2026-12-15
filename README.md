@@ -1,6 +1,6 @@
 # ZWRT IPQ807x NSS
 
-Xiaomi AX3600 的 OpenWrt 固件，Qualcomm NSS 硬件加速。
+小米 AX3600 的 OpenWrt 固件，Qualcomm NSS 硬件加速。
 
 简体中文 · [English](README.en.md)
 
@@ -14,7 +14,7 @@ Xiaomi AX3600 的 OpenWrt 固件，Qualcomm NSS 硬件加速。
 
 | 板本 | 设备 | 状态 |
 |---|---|---|
-| AX3600 | Xiaomi AX3600（5G 160 MHz） | 未真机验证 |
+| AX3600 | 小米 AX3600（5G 160 MHz） | 未真机验证 |
 | 其他型号 | — | 不支持，刷错变砖 |
 
 ## 刷机
