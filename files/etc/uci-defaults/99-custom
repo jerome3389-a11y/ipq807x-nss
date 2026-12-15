@@ -1,0 +1,18 @@
+#!/bin/sh
+# First-boot customizations for ipq807x-nss. Runs once on first boot
+# (the uci-defaults mechanism removes this file afterwards).
+# No set -e: a failed step must not abort the rest.
+
+# --- Hostname: ZWRT ---
+# The base tree defaults the hostname to OpenWrt, and the Argon top
+# bar / login page brand text is the hostname. Set it here, on first
+# boot / after a reset. A kept config on sysupgrade keeps the user's
+# hostname: this file does not run again then.
+uci set system.@system[0].hostname='ZWRT'
+uci commit system
+
+# --- Argon as the default LuCI theme ---
+uci set luci.main.mediaurlbase='/luci-static/argon'
+uci commit luci
+
+exit 0

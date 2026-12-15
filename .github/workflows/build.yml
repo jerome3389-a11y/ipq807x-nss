@@ -31,6 +31,19 @@ jobs:
         run: cd openwrt && ./scripts/feeds update -a && ./scripts/feeds install -a
       - name: Config
         run: cp configs/xiaomi_ax3600.config openwrt/.config && cd openwrt && make defconfig
+      - name: Install files overlay
+        run: |
+          set -Eeuo pipefail
+          # ZWRT branding overlay (Argon logo, ZWRT menu + ACL,
+          # first-boot hostname/theme), same files as the other
+          # projects. uci-defaults must be executable in the image.
+          if [ -d files ]; then
+            mkdir -p openwrt/files
+            cp -r files/. openwrt/files/
+            chmod +x openwrt/files/etc/uci-defaults/* 2>/dev/null || true
+          fi
+          echo "=== FILES OVERLAY ==="
+          find openwrt/files -type f 2>/dev/null | head -50
       - name: Download
         run: cd openwrt && make download -j8
       - name: Build
