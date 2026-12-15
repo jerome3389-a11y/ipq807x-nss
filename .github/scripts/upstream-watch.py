@@ -4,10 +4,10 @@
 Weekly check. The beta is just a beta: it always takes the latest
 upstream and builds. No path filtering, no manual review gate.
 
-- Base tree: kuncy7/openwrt-nss-edma (branch c3po-tag-8021q).
+- Base tree: AgustinLorenzo/openwrt (branch main_nss_wifi_julius).
   Pin is the build workflow's base_ref input.
-- NSS feed: kuncy7/nss-packages (branch ipq50xx-rebase).
-  Pin is the ^sha in feeds.conf (feed `nss`).
+- NSS feed: AgustinLorenzo/nss-packages (branch main_nss_wifi_julius).
+  Pin is the ^sha in feeds.conf (feed `nss_packages`).
 
 When either HEAD has moved since the last check:
   1. Fast-forward the `test` branch to main (so the beta builds from
@@ -43,7 +43,7 @@ from datetime import date
 API = "https://api.github.com"
 STATE_PATH = ".github/upstream-state.json"
 TEST_BRANCH = "test"
-BUILD_WORKFLOW = "build.yml"
+BUILD_WORKFLOW = "build-ipq807x.yml"
 
 BASE = {
     "repo": "AgustinLorenzo/openwrt",
@@ -51,12 +51,12 @@ BASE = {
     "label": "base tree (AgustinLorenzo/openwrt)",
 }
 NSS = {
-    "repo": "laipeng668/nss-packages",
-    "branch": "NSS-12.5-K6.x",
-    "label": "NSS feed (laipeng668/nss-packages)",
-    # feeds.conf line: src-git nss_packages https://github.com/laipeng668/nss-packages.git^<sha>
+    "repo": "AgustinLorenzo/nss-packages",
+    "branch": "main_nss_wifi_julius",
+    "label": "NSS feed (AgustinLorenzo/nss-packages)",
+    # feeds.conf line: src-git nss_packages https://github.com/AgustinLorenzo/nss-packages.git^<sha>
     "feeds_re": re.compile(
-        r"(src-git\s+nss_packages\s+https://github\.com/laipeng668/nss-packages\.git\^)[0-9a-f]{40}"),
+        r"(src-git\s+nss_packages\s+https://github\.com/AgustinLorenzo/nss-packages\.git\^)[0-9a-f]{40}"),
 }
 
 
@@ -179,7 +179,7 @@ def main():
         f"{API}/repos/{repo_full}/actions/workflows/{BUILD_WORKFLOW}/dispatches",
         token,
         {"ref": TEST_BRANCH, "inputs": {
-            "device": "all", "firmware": "12.5",
+            "firmware": "12.5",
             "base_ref": new_base,
         }})
     print("Build dispatched on test with base_ref", new_base[:12])

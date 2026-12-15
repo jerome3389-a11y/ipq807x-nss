@@ -1,0 +1,807 @@
+# ipq807x-nss — build workflow (single file)
+#
+# Same structure as the other ZWRT firmware projects: one workflow
+# builds every device (matrix) and publishes ONE release per build
+# with all models' firmware in it.
+#
+# Device: xiaomi_ax3600 = Xiaomi AX3600 (IPQ8071, UNTESTED).
+# Base: AgustinLorenzo/openwrt main_nss_wifi_julius (PPE-NSS route).
+
+name: Build ZWRT IPQ807x NSS
+
+on:
+  workflow_dispatch:
+    inputs:
+      firmware:
+        description: "NSS firmware version (12.5 is the default; 11.4 is the fallback with mesh support)"
+        required: true
+        default: "12.5"
+        type: choice
+        options:
+          - "12.5"
+          - "11.4"
+      base_ref:
+        description: "AgustinLorenzo/openwrt main_nss_wifi_julius commit to build from (default = pinned commit; only override for testing)"
+        required: false
+        default: "1bb077f0f136ac8cb5166b15c60c6795538a0a85"
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+env:
+  TZ: Asia/Shanghai
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: '[{"device":"xiaomi_ax3600","short":"ax3600"}]'
+    name: Build ${{ matrix.device }} (NSS FW ${{ inputs.firmware }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    concurrency:
+      group: ipq807x-${{ matrix.device }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # Full history: the changelog step runs git log against the
+          # previous release tag, which needs the tag's commit (and
+          # all older commits) present in the clone.
+          fetch-depth: 0
+
+      - name: Set up environment
+        run: |
+          set -Eeuo pipefail
+          sudo timedatectl set-timezone "$TZ"
+          df -h .
+          DEVICE="${{ matrix.device }}"
+          SHORT="${{ matrix.short }}"
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          echo "SHORT=$SHORT" >> "$GITHUB_ENV"
+          echo "FIRMWARE=${{ inputs.firmware }}" >> "$GITHUB_ENV"
+          echo "BRANCH=${{ github.ref }}" >> "$GITHUB_ENV"
+          echo "BASE_REF=${{ inputs.base_ref }}" >> "$GITHUB_ENV"
+          case "$DEVICE" in
+            xiaomi_ax3600)
+              echo "MODEL=ax3600" >> "$GITHUB_ENV"
+              echo "SUPPORTED_MODELS=Xiaomi AX3600 (untested)" >> "$GITHUB_ENV"
+              ;;
+            *)
+              echo "::error::Unknown device: $DEVICE" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Install build dependencies
+        run: |
+          set -Eeuo pipefail
+          # OpenWrt build tools (same set as the other ZWRT projects). The runner image does not
+          # guarantee them — notably gawk, which feeds' scan.awk needs
+          # (asort). Without this step a fresh runner can fail at
+          # ./scripts/feeds update.
+          sudo apt-get update
+          sudo apt-get install -y build-essential ccache clang flex bison g++ gawk \
+            gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
+            python3-setuptools rsync swig unzip zlib1g-dev file wget \
+            libelf-dev
+
+      - name: Free disk space
+        run: |
+          set -Eeuo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force || true
+          df -h .
+
+      - name: Clone base tree at pinned commit
+        run: |
+          set -Eeuo pipefail
+          git clone --depth 1 --branch main_nss_wifi_julius https://github.com/AgustinLorenzo/openwrt.git openwrt
+          cd openwrt
+          git fetch --depth 1 origin "${BASE_REF}"
+          git checkout "${BASE_REF}"
+          git rev-parse HEAD
+          # Sanity: this must be the NSS tree (qca-nss-dp in qualcommax defaults).
+          grep -q 'qca-nss-dp' target/linux/qualcommax/Makefile || { echo '::error::Base tree is not the NSS tree (no qca-nss-dp in qualcommax Makefile)'; exit 1; }
+          # Record the exact base commit for the release notes.
+          echo "BASE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Pin feeds
+        run: |
+          set -Eeuo pipefail
+          # Runs from the workspace root (no cd openwrt here), so the
+          # repo's feeds.conf is addressed WITHOUT a ../ prefix.
+          # (A ../feeds.conf here broke build #2: the parent of the
+          # workspace has no feeds.conf. CR880x does cd openwrt first
+          # and then cp ../feeds.conf feeds.conf — same file, other cwd.)
+          cp feeds.conf openwrt/feeds.conf
+
+      - name: Compute ccache key
+        id: ccache-key
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          echo "key=$(git -C target/linux/qualcommax rev-parse HEAD 2>/dev/null || echo none)-$(gcc --version | head -1 | md5sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore ccache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: openwrt/.ccache
+          key: ipq807x-${{ env.DEVICE }}-ccache-${{ steps.ccache-key.outputs.key }}
+          restore-keys: |
+            ipq807x-${{ env.DEVICE }}-ccache-
+
+      - name: Restore staging cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: openwrt/staging_dir
+          key: ipq807x-${{ env.DEVICE }}-staging-${{ hashFiles('feeds.conf', 'configs/*.config', 'scripts/**', 'files/**') }}
+          restore-keys: |
+            ipq807x-${{ env.DEVICE }}-staging-
+
+      - name: Restore dl cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: openwrt/dl
+          key: ipq807x-${{ env.DEVICE }}-dl-${{ hashFiles('feeds.conf', 'configs/*.config') }}
+          restore-keys: |
+            ipq807x-${{ env.DEVICE }}-dl-
+
+      # KNOWN-BENIGN WARNINGS (documented, not ignored — build #3 audit):
+      # `feeds install -a` + `make defconfig` emit Makefile dependency
+      # warnings for packages whose deps don't exist in the feed index.
+      # Verified benign (build #3: build succeeded, guard green, all
+      # selected packages present): the warning packages are NOT selected
+      # by our configs (openvswitch, jool, policycoreutils, pcat-manager,
+      # audit, lldpd, autocore, kexec-tools, arm-trusted-firmware-
+      # microchipsw), so they are never built. The three that touch used
+      # packages are optional/resolution artifacts: busybox -> libpam /
+      # libtirpc (optional applets, not needed), mac80211 -> kmod-qca-
+      # nss-drv (built fine via the nss feed; index-resolution artifact),
+      # default-settings -> luci (installed; artifact) and
+      # luci-i18n-base-zh-cn (Chinese translations, deliberately removed
+      # by the no-Chinese trim — expected). kmod-nf-conntrack6 (kernel
+      # 6.12 removed it; openvswitch/jool still declare it) is not
+      # referenced anywhere in this repo. These live in the upstream
+      # feed trees, not in this repo — do NOT patch feed Makefiles to
+      # silence them (fragile, unnecessary modification). If a future
+      # feed pin changes them, re-audit; do not chase them per-build.
+      - name: Update and install feeds
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          ./scripts/feeds update -a
+          for feed in packages luci routing telephony video nss_packages; do
+            # Verify the feed actually cloned: `feeds list` can succeed
+            # from a stale index even when the checkout is missing, so
+            # the directory itself is the check. A missing feed fails
+            # here with its name instead of later at defconfig with a
+            # confusing dropped-symbol error.
+            if [ -d "feeds/$feed" ]; then
+              ./scripts/feeds install -a -p "$feed"
+              echo "FEED_OK $feed" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error::Feed $feed not found after update (check feeds.conf pin)" >&2
+              exit 1
+            fi
+          done
+          # Record the exact feed commits actually installed.
+          ./scripts/feeds list -r | sort > ../feeds-installed.txt || true
+
+      - name: Apply ath11k patch
+        run: |
+          set -Eeuo pipefail
+          # No version anchor: beta builds use the latest upstream
+          # as-is. The patch is copied below and the build applies it
+          # at Build/Prepare — if it does not apply cleanly to the new
+          # backports, the build fails there with the real error.
+          # A version number changing does not mean the patch is wrong.
+          # The base tree applies patches/ath11k/ in lexical order at
+          # Build/Prepare (PatchDir in the mac80211 Makefile), after
+          # the in-tree 983 VHT-for-2G patch — 998 sorts after it.
+          ATH11K_DIR="openwrt/package/kernel/mac80211/patches/ath11k"
+          [ -d "$ATH11K_DIR" ] || { echo "::error::ath11k patch dir missing: $ATH11K_DIR" >&2; exit 1; }
+          # dp-rx-frag double-free / 7935 AMSDU patches are NOT
+          # copied here: this base uses backports 7.2 (different
+          # ath11k code) and QCN5024/QCN9074 radios, not QCN7935.
+          # AHB radios ship the legacy split firmware layout, never
+          # the API2 container; skip the firmware-2.bin probe that
+          # procd logs as a daemon error on every boot.
+          P=998-ath11k-skip-fw-api2-probe-on-ahb.patch
+          test -f "patches/$P" || { echo "::error::Missing patch file: patches/$P" >&2; exit 1; }
+          cp "patches/$P" "$ATH11K_DIR/$P"
+          ls -l "$ATH11K_DIR"/998-ath11k-*.patch
+
+      - name: Patch wireless-regdb for CN 160 MHz
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          PATCH_DIR="package/firmware/wireless-regdb/patches"
+          test -d "$PATCH_DIR" || { echo "::error:: $PATCH_DIR not found"; exit 1; }
+          test -f ../patches/520-cn-160mhz.patch || { echo "::error:: repo patches/520-cn-160mhz.patch not found"; exit 1; }
+          cp ../patches/520-cn-160mhz.patch "$PATCH_DIR/"
+          echo "=== CN 160MHz REGDB PATCH INSTALLED ==="
+          ls -l "$PATCH_DIR/520-cn-160mhz.patch"
+
+      - name: Patch wifi-scripts PTK rekey workaround
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          PATCH_DIR="package/network/config/wifi-scripts/patches"
+          mkdir -p "$PATCH_DIR"
+          test -f ../patches/0009-wifi-scripts-wpa-deny-ptk0-rekey.patch || { echo "::error:: repo patches/0009-wifi-scripts-wpa-deny-ptk0-rekey.patch not found"; exit 1; }
+          cp ../patches/0009-wifi-scripts-wpa-deny-ptk0-rekey.patch "$PATCH_DIR/"
+          echo "=== WIFI-SCRIPTS PTK REKEY PATCH INSTALLED ==="
+          ls -l "$PATCH_DIR/0009-wifi-scripts-wpa-deny-ptk0-rekey.patch"
+
+      - name: Load custom configuration (DIY script)
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          bash ../scripts/diy.sh
+
+      - name: Record third-party sources
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          # Ledger of every third-party source fetched by the DIY script
+          # (Argon is unpinned master; the proxy core
+          # is the latest release — the file goes into the workflow
+          # artifact with the build evidence). This MUST be a separate
+          # step from the DIY step: diy.sh records the resolved commits
+          # via $GITHUB_ENV, which only becomes visible to LATER steps
+          # — reading them in the same step fails with "unbound
+          # variable" under set -u. Do not merge this back into the
+          # DIY step.
+          {
+            echo "AgustinLorenzo/openwrt main_nss_wifi_julius (kernel 6.18) @ ${BASE_COMMIT}"
+            echo "luci-theme-argon master @ ${ARGON_THEME_COMMIT}"
+            echo "luci-app-argon-config master @ ${ARGON_CONFIG_COMMIT}"
+            echo "proxy core latest release @ ${SINGBOX_VERSION}"
+          } > third-party-sources.txt
+
+      - name: Install custom devices
+        run: |
+          set -Eeuo pipefail
+          # NO-OP for this project: the device (Xiaomi AX3600)
+          # is in the base tree's ipq807x.mk, so no repo dts/ override
+          # is needed. The step is kept so a future device that ISN'T
+          # in-tree has a home (drop a .dts into repo dts/ and this
+          # step copies it over the base tree's DTS).
+          # Runs from the workspace root (no cd openwrt here), so the
+          # repo's dts/ dir is addressed WITHOUT a ../ prefix.
+          if [ -d dts ]; then
+            cp dts/*.dts openwrt/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ 2>/dev/null || true
+            echo "Custom DTS files installed" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No custom DTS (both devices are in-tree)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Apply device config
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          case "${{ env.SHORT }}" in
+            ax3600) CONFIG_FILE=../configs/xiaomi_ax3600.config ;;
+            *) echo "::error::Unknown device short name: ${{ env.SHORT }}" >&2; exit 1 ;;
+          esac
+          cp "$CONFIG_FILE" .config
+          # NSS firmware version: the fragment defaults to 12.5; the
+          # firmware input swaps the pair to 11.4 when requested.
+          if [ "${{ inputs.firmware }}" = "11.4" ]; then
+            sed -i 's/^CONFIG_NSS_FIRMWARE_VERSION_12_5=y$/# CONFIG_NSS_FIRMWARE_VERSION_12_5 is not set/' .config
+            sed -i 's/^# CONFIG_NSS_FIRMWARE_VERSION_11_4 is not set$/CONFIG_NSS_FIRMWARE_VERSION_11_4=y/' .config
+          fi
+          make defconfig
+          # --- Defconfig guard: EVERY missing symbol reported at once ---
+          missing=0
+          while IFS= read -r line; do
+            case "$line" in
+              *NSS_FIRMWARE_VERSION_*) ;;  # menu default swaps handled above
+              CONFIG_*=*) grep -qF "$line" .config || { echo "::error::CONFIG DROPPED: $line"; missing=1; };;
+            esac
+          done < "$CONFIG_FILE"
+          # --- Expanded-config NSS checks: these come from target defaults
+          # --- and must survive defconfig, or the image is not NSS ---
+          for sym in kmod-nss-wifi-drv ath11k-firmware-ipq8074 kmod-ath11k kmod-ath11k-ahb kmod-ath11k-pci; do
+            grep -q "^CONFIG_PACKAGE_${sym}=y$" .config || { echo "::error::TARGET DEFAULT MISSING: $sym"; missing=1; }
+          done
+          # NOTE: MAC80211_NSS_SUPPORT itself lives only in the kernel
+          # config (set via config-$(CONFIG_PACKAGE_MAC80211_NSS_SUPPORT)
+          # in the mac80211 Makefile) — it never appears in the top-level
+          # .config, so it is checked here as its PACKAGE_ symbol.
+          for sym in ATH11K_NSS_WIFI; do
+            grep -q "^CONFIG_${sym}=y$" .config || { echo "::error::NSS DEFAULT MISSING: $sym"; missing=1; }
+          done
+          # --- Project-features check: proxy core + apps + tools ---
+          # (These are also covered by the fragment-survival loop above
+          # — this named list makes a project-feature drop report itself
+          # instead of hiding inside a generic CONFIG DROPPED line.)
+          # The proxy is managed in LuCI (homeproxy); no PassWall.
+          for sym in ca-certificates sing-box luci-app-homeproxy kmod-tun kmod-inet-diag kmod-nft-tproxy kmod-nft-socket ip-full libcap-bin luci-app-ttyd openssh-sftp-server luci-app-arpbind; do
+            grep -q "^CONFIG_PACKAGE_${sym}=y$" .config || { echo "::error::FORK FEATURE MISSING: $sym"; missing=1; }
+          done
+          # --- Firmware version check: exactly one version, the requested one ---
+          grep -q "^CONFIG_NSS_FIRMWARE_VERSION_${{ inputs.firmware }}=y$" .config || { echo "::error::NSS firmware version ${{ inputs.firmware }} not selected"; missing=1; }
+          # --- Device-packages check (FAIL MODE): fail for every
+          # device package of the enabled profile not selected in
+          # .config (allowlist in the script for by-design cases) ---
+          python3 ../scripts/check-device-packages.py .config tmp/info/.targetinfo-qualcommax "${{ env.DEVICE }}" || missing=1
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::Defconfig guard failed — see the CONFIG DROPPED / TARGET DEFAULT MISSING / NSS DEFAULT MISSING lines above" >&2
+            exit 1
+          fi
+          # Keep the expanded config as build evidence.
+          cp .config ../full.config
+
+      - name: Validate overlay shell scripts
+        run: |
+          set -Eeuo pipefail
+          # Runs from the workspace root (no cd openwrt here), so the
+          # repo's files/ and scripts/ are addressed WITHOUT a ../
+          # prefix. (A ../ prefix here broke the check: the glob matched
+          # nothing and dash -n failed on the literal pattern.)
+          for f in files/etc/uci-defaults/* scripts/*.sh; do
+            [ -f "$f" ] || continue
+            dash -n "$f" || { echo "::error::dash -n failed: $f" >&2; exit 1; }
+          done
+          echo "All overlay + DIY shell scripts pass dash -n" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install files overlay
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          # Anything in this repo's files/ is baked into the image rootfs.
+          # uci-defaults scripts must be executable in the image, and the
+          # snapshot push stores them as 0644, so chmod them here.
+          # (Restored 2026-11-08: f0b19fe8 regressed this step to an unguarded
+          # copy of a per-device overlay dir that does not exist.)
+          if [ -d ../files ]; then
+            mkdir -p files
+            cp -r ../files/. files/
+            chmod +x files/etc/uci-defaults/* 2>/dev/null || true
+            chmod +x files/etc/init.d/* 2>/dev/null || true
+            # /etc/shadow must not be world-readable in the image.
+            chmod 0600 files/etc/shadow 2>/dev/null || true
+          fi
+          echo "=== FILES OVERLAY ==="
+          find files -type f 2>/dev/null | head -50
+
+      - name: Download sources
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          export GIT_HTTP_LOW_SPEED_LIMIT=1000
+          export GIT_HTTP_LOW_SPEED_TIME=60
+          make download -j"$(nproc)" || make download -j1 || make download -j1 V=s
+
+      - name: Build firmware
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          # 3-stage fallback: parallel -> single-thread -> verbose.
+          # If the parallel build fails, the -j1 retry usually finds
+          # the real error; V=s prints it.
+          make -j"$(nproc)" || make -j1 || make -j1 V=s
+
+      - name: Verify wireless stack built
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          # The build must contain the wireless stack; a silent drop
+          # (like the CR880x project's #11/#12 ipk-vs-apk failure)
+          # must fail here, not on the device.
+          for pkg in kmod-ath11k-ahb kmod-mac80211 kmod-cfg80211 wpad-openssl ath11k-firmware-ipq8074; do
+            if ! find bin/ -name "*${pkg}*" -type f | grep -q .; then
+              echo "::error::WIRELESS STACK MISSING: no $pkg package built" >&2
+              exit 1
+            fi
+          done
+          echo "Wireless stack present: ath11k-ahb, mac80211, cfg80211, wpad-openssl, ath11k-firmware-ipq8074" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify factory image
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          FACTORY=$(ls bin/targets/qualcommax/ipq807x/*${{ env.DEVICE }}*-squashfs-factory.bin)
+          SYSUPGRADE=$(ls bin/targets/qualcommax/ipq807x/*${{ env.DEVICE }}*-squashfs-sysupgrade.bin)
+          echo "FACTORY=$FACTORY" >> "$GITHUB_ENV"
+          echo "SYSUPGRADE=$SYSUPGRADE" >> "$GITHUB_ENV"
+          python3 ../scripts/verify-factory-bin.py "$FACTORY" "$SYSUPGRADE"
+
+      - name: Stage artifacts
+        run: |
+          set -Eeuo pipefail
+          trap 'status=$?; printf "ERROR: command failed at line %s (exit %s): %s\n" "$LINENO" "$status" "$BASH_COMMAND" >&2; exit "$status"' ERR
+          mkdir -p artifacts diagnostics
+          cp "openwrt/${{ env.FACTORY }}" artifacts/ 2>/dev/null || true
+          cp "openwrt/${{ env.SYSUPGRADE }}" artifacts/ 2>/dev/null || true
+          # Rename the firmware to <HW>-<VERSION>-factory.bin
+          # (hardware label, not profile name): the OpenWrt-generated
+          # name carries xiaomi_ax3600, which is the profile, not
+          # the label users see. The version carries no hardware label
+          # (one release per build, not one per device); a build from
+          # any branch other than main is a beta, so its version
+          # carries a -beta suffix. The caller's release job reads the
+          # version back from this file name. Rename before
+          # sha256sums.txt so the checksum file and the release asset
+          # carry the new name.
+          case "${{ env.SHORT }}" in
+            ax3600) HW="AX3600" ;;
+            *) HW="${{ env.SHORT }}" ;;
+          esac
+          # CONFIG_TESTING_KERNEL=y builds KERNEL_TESTING_PATCHVER,
+          # not the Makefile's default KERNEL_PATCHVER (6.18 vs 6.12
+          # on the immortalwrt base); the version name must carry
+          # the kernel actually built.
+          KERNEL=""
+          if grep -q '^CONFIG_TESTING_KERNEL=y' openwrt/.config; then
+            KERNEL="$(grep -E '^KERNEL_TESTING_PATCHVER:=' openwrt/target/linux/qualcommax/Makefile | head -1 | cut -d= -f2 | tr -d ' ' || true)"
+          fi
+          [ -n "$KERNEL" ] || KERNEL="$(grep -E '^KERNEL_PATCHVER:=' openwrt/target/linux/qualcommax/Makefile | head -1 | cut -d= -f2 | tr -d ' ' || true)"
+          [ -n "$KERNEL" ] || { echo "ERROR: cannot read kernel version" >&2; exit 1; }
+          VERSION="${KERNEL}-$FIRMWARE-${{ github.run_number }}-${{ github.run_attempt }}"
+          if [ "$BRANCH" != "refs/heads/main" ]; then VERSION="${VERSION}-beta"; fi
+          FACTORY_BIN="$(ls artifacts/*factory.bin 2>/dev/null | head -1 || true)"
+          [ -n "$FACTORY_BIN" ] && mv "$FACTORY_BIN" "artifacts/${HW}-${VERSION}-factory.bin"
+          SYSUPGRADE_BIN="$(ls artifacts/*sysupgrade.bin 2>/dev/null | head -1 || true)"
+          [ -n "$SYSUPGRADE_BIN" ] && mv "$SYSUPGRADE_BIN" "artifacts/${HW}-${VERSION}-sysupgrade.bin"
+          cp openwrt/bin/targets/qualcommax/ipq807x/config.buildinfo diagnostics/ 2>/dev/null || true
+          cp openwrt/bin/targets/qualcommax/ipq807x/feeds.buildinfo diagnostics/ 2>/dev/null || true
+          cp full.config diagnostics/full.config
+          cp openwrt/third-party-sources.txt diagnostics/ 2>/dev/null || true
+          cp feeds-installed.txt diagnostics/ 2>/dev/null || true
+          # Both images are mandatory; fail loudly without either so
+          # a release is never incomplete.
+          ls artifacts/*factory.bin
+          ls artifacts/*sysupgrade.bin
+          cd artifacts && sha256sum * > ../diagnostics/sha256sums.txt
+          ls -l ../artifacts ../diagnostics
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ipq807x-${{ env.SHORT }}-nss-${{ inputs.firmware }}
+          path: |
+            artifacts/
+            diagnostics/
+          if-no-files-found: error
+          # Images are already compressed; recompressing them wastes
+          # time (upstream-style).
+          compression-level: 0
+
+      - name: Build summary
+        run: |
+          set -Eeuo pipefail
+          # Kernel actually built, same rule as the image naming:
+          # CONFIG_TESTING_KERNEL=y builds KERNEL_TESTING_PATCHVER.
+          KERNEL=""
+          if grep -q '^CONFIG_TESTING_KERNEL=y' openwrt/.config; then
+            KERNEL="$(grep -E '^KERNEL_TESTING_PATCHVER:=' openwrt/target/linux/qualcommax/Makefile | head -1 | cut -d= -f2 | tr -d ' ' || true)"
+          fi
+          [ -n "$KERNEL" ] || KERNEL="$(grep -E '^KERNEL_PATCHVER:=' openwrt/target/linux/qualcommax/Makefile | head -1 | cut -d= -f2 | tr -d ' ' || true)"
+          {
+            echo "## Build ${{ env.DEVICE }} (NSS FW ${{ inputs.firmware }})"
+            echo ""
+            echo "- Base: AgustinLorenzo/openwrt main_nss_wifi_julius @ ${BASE_COMMIT}"
+            echo "- Kernel: $KERNEL"
+            echo "- Device: ${{ env.SUPPORTED_MODELS }}"
+            echo "- Images:"
+            ls -l artifacts/ | tail -n +2 | awk '{print "  - " $9 " (" $5 " bytes)"}'
+            echo ""
+            cat diagnostics/sha256sums.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Delete old caches
+        if: always()
+        continue-on-error: true
+        run: |
+          set -Eeuo pipefail
+          # Keep only the newest cache per prefix (ccache / staging / dl).
+          # Housekeeping must never fail the build (CR880x parity:
+          # continue-on-error).
+          # Uses the built-in `gh cache list` (CR880x form): the
+          # gh-actions-cache extension's `list` does NOT accept --json
+          # on this runner's gh version (build #3: "unknown flag:
+          # --json"), so the extension route was a no-op.
+          for prefix in "ipq807x-${{ env.DEVICE }}-ccache-" "ipq807x-${{ env.DEVICE }}-staging-" "ipq807x-${{ env.DEVICE }}-dl-"; do
+            gh cache list --key "$prefix" --json key,createdAt --jq 'sort_by(.createdAt) | reverse | .[1:] | .[].key' 2>/dev/null | while read -r key; do
+              [ -n "$key" ] && gh cache delete "$key" || true
+            done
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Delete old workflow runs
+        if: always()
+        uses: Mattraks/delete-workflow-runs@0cf693bc9909e5e867ee8f27b813224ba862939c # main
+        with:
+          retain_days: 2
+          keep_minimum_runs: 2
+
+      - name: Diagnose failure
+        if: failure()
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          echo "=== .config (relevant lines) ===" || true
+          grep -E 'CONFIG_(TARGET_qualcommax|PACKAGE_(kmod-qca-nss|nss-firmware|ath11k|wpad)|NSS_|ATH11K|DRIVER_11)' .config 2>/dev/null | sort || true
+          echo "=== Last 200 build log lines ===" || true
+          find . -name '*.log' -newer .config -print 2>/dev/null | head -5 || true
+          echo "=== Disk ===" || true
+          df -h . || true
+          echo "=== Feeds installed ===" || true
+          cat ../feeds-installed.txt 2>/dev/null || true
+          echo "=== Third-party sources ===" || true
+          cat third-party-sources.txt 2>/dev/null || true
+
+  release:
+    name: Release (one per build)
+    needs: [build]
+    # Run when at least one device built; a single-device run
+    # still gets a release with that device's files.
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    # Serialize release creation: two runs must never publish at the
+    # same time (the changelog reads the latest release tag).
+    concurrency:
+      group: ipq807x-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+    env:
+      BRANCH: ${{ github.ref }}
+      FIRMWARE: ${{ inputs.firmware }}
+      BASE_REF: ${{ inputs.base_ref }}
+    steps:
+      - name: Checkout scaffold repo
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+        with:
+          persist-credentials: false
+          # Full history: the changelog step runs git log against the
+          # previous release tag, which needs the tag's commit (and
+          # all older commits) present in the clone.
+          fetch-depth: 0
+
+      - name: Download build artifacts
+        run: |
+          set -Eeuo pipefail
+          trap 'status=$?; printf "ERROR: command failed at line %s (exit %s): %s\n" "$LINENO" "$status" "$BASH_COMMAND" >&2; exit "$status"' ERR
+          mkdir -p all-artifacts release-files
+          # One artifact per device (ipq807x-<device>-nss-<firmware>);
+          # a device that did not build has no artifact — that is
+          # normal for a single-device run, not an error.
+          gh run download "${{ github.run_id }}" --name "ipq807x-ax3600-nss-$FIRMWARE" --dir all-artifacts/ax3600 2>/dev/null || echo "(AX3600 artifact not found)"
+          # Collect every firmware image, whatever sub-directory the
+          # download laid out (find, not a fixed path): factory.bin
+          # (first install) and sysupgrade.bin (upgrade from a
+          # running OpenWrt).
+          find all-artifacts -name '*factory.bin' -exec cp {} release-files/ \; 2>/dev/null || true
+          find all-artifacts -name '*sysupgrade.bin' -exec cp {} release-files/ \; 2>/dev/null || true
+          ls -l release-files/
+          [ -n "$(ls release-files/*factory.bin 2>/dev/null)" ] || { echo "::error::no factory.bin found in build artifacts" >&2; exit 1; }
+          [ -n "$(ls release-files/*sysupgrade.bin 2>/dev/null)" ] || { echo "::error::no sysupgrade.bin found in build artifacts" >&2; exit 1; }
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve version and file list
+        run: |
+          set -Eeuo pipefail
+          trap 'status=$?; printf "ERROR: command failed at line %s (exit %s): %s\n" "$LINENO" "$status" "$BASH_COMMAND" >&2; exit "$status"' ERR
+          # The version is read back from the firmware file names
+          # (<HW>-<version>-factory.bin), which the build jobs
+          # wrote — the file name is the ground truth. All files in
+          # one build must share one version; anything else fails.
+          # Strip the known hardware label (AX3600) instead of
+          # cutting at the first hyphen.
+          VERSION=""
+          for f in release-files/*factory.bin; do
+            b="$(basename "$f")"
+            case "$b" in
+              AX3600-*) v="${b#AX3600-}" ;;
+              *) v="$b" ;;
+            esac
+            v="${v%-factory.bin}"
+            if [ -z "$VERSION" ]; then
+              VERSION="$v"
+            elif [ "$VERSION" != "$v" ]; then
+              echo "::error::firmware files disagree on version: $VERSION vs $v" >&2
+              exit 1
+            fi
+          done
+          [ -n "$VERSION" ] || { echo "::error::could not resolve version from file names" >&2; exit 1; }
+          # Every sysupgrade.bin must carry the same version.
+          for f in release-files/*sysupgrade.bin; do
+            b="$(basename "$f")"
+            case "$b" in
+              AX3600-*) v="${b#AX3600-}" ;;
+              *) v="$b" ;;
+            esac
+            v="${v%-sysupgrade.bin}"
+            [ "$VERSION" = "$v" ] || { echo "::error::sysupgrade version mismatch: $VERSION vs $v" >&2; exit 1; }
+          done
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+-[0-9.]+-[0-9]+-[0-9]+(-beta)?$' || { echo "::error::version does not look like kernel-NSS-run-attempt: $VERSION" >&2; exit 1; }
+          KERNEL="${VERSION%%-*}"
+          if [ "$BRANCH" = "refs/heads/main" ]; then
+            IS_BETA="false"
+            RELEASE_NAME="ZWRT IPQ807x NSS FW $FIRMWARE - Kernel $KERNEL (Build #${{ github.run_number }}, attempt ${{ github.run_attempt }})"
+            BETA_NOTE=""
+          else
+            IS_BETA="true"
+            RELEASE_NAME="ZWRT IPQ807x NSS FW $FIRMWARE - Kernel $KERNEL (Build #${{ github.run_number }}, attempt ${{ github.run_attempt }}) (Beta)"
+            BETA_NOTE="Beta (test build): this firmware has not been flash-verified on real hardware. It is published for testing; do not use it as your daily driver until it is confirmed."
+          fi
+          {
+            echo "VERSION=$VERSION"
+            echo "KERNEL=$KERNEL"
+            echo "IS_BETA=$IS_BETA"
+            echo "RELEASE_NAME=$RELEASE_NAME"
+            echo "BETA_NOTE=$BETA_NOTE"
+          } >> "$GITHUB_ENV"
+          # File list for the body: which model each file is for.
+          # Only devices actually built in this run are listed.
+          {
+            echo "FILE_LIST<<EOF"
+            for f in release-files/*.bin; do
+              [ -e "$f" ] || continue
+              b="$(basename "$f")"
+              case "$b" in
+                AX3600-*factory.bin) echo "- AX3600 (Xiaomi AX3600, untested) first install: $b" ;;
+                AX3600-*sysupgrade.bin) echo "- AX3600 (Xiaomi AX3600, untested) upgrade: $b" ;;
+                *) echo "- $b" ;;
+              esac
+            done
+            echo "EOF"
+          } >> "$GITHUB_ENV"
+          echo "=== VERSION: $VERSION (beta: $IS_BETA) ==="
+          ls -l release-files/
+
+      # Release changelog (Update): a plain-language summary of what
+      # changed FOR THE USER, not a dump of internal commit messages.
+      # Ordinary users do not need pin SHAs or workflow internals —
+      # only what is different for them. The commit subjects since the
+      # previous release are mapped to user-facing lines (deduped);
+      # anything with no user-visible effect is left out. The previous
+      # release is the most recent release tag that exists as a git tag
+      # in this repo (per-device tags from before the unified change
+      # count too). If none resolves, list the last 10 commits.
+      # The full commit history stays in git; the release body is for
+      # users, not a change log for developers.
+      - name: Generate release changelog
+        if: success()
+        run: |
+          set -Eeuo pipefail
+          trap 'status=$?; printf "ERROR: command failed at line %s (exit %s): %s\n" "$LINENO" "$status" "$BASH_COMMAND" >&2; exit "$status"' ERR
+          cd "$GITHUB_WORKSPACE"
+          PREV_TAG=""
+          for t in $(gh release list --limit 50 --json tagName --jq -r '.[].tagName' 2>/dev/null || true); do
+            if git rev-parse "$t" >/dev/null 2>&1; then PREV_TAG="$t"; break; fi
+          done
+          if [ -n "$PREV_TAG" ]; then
+            RAW="$(git log "$PREV_TAG"..HEAD --pretty=format:'%s' --no-merges)"
+          else
+            RAW="$(git log -10 --pretty=format:'%s' --no-merges)"
+          fi
+          SUMMARY=""
+          SEEN=""
+          add() {
+            case " $SEEN " in
+              *" $1 "*) return ;;
+            esac
+            SEEN="$SEEN $1"
+            SUMMARY="${SUMMARY}"$'\n'"- $2"
+          }
+          while IFS= read -r subject; do
+            case "$subject" in
+              *sysupgrade*) add sysupgrade "Added a sysupgrade image: a running system can upgrade directly, no U-Boot reflash needed" ;;
+              *pin*|*Pin*) add upstream "Underlying system and network-acceleration drivers updated to the latest" ;;
+              *LuCI*|*luci*|*中文*|*language*) add luci "Web admin / language updates" ;;
+              *WiFi*|*wifi*|*wireless*|*ath11k*|*regdb*|*160*) add wifi "WiFi fixes / updates" ;;
+              *homeproxy*|*proxy*|*sing-box*) add proxy "Proxy updates" ;;
+              *README*|*doc*|*文档*) add doc "Documentation updates" ;;
+              *workflow*|*Workflow*|*Action*|*anchor*|*Anchor*) add build "Build process changes (no firmware feature change)" ;;
+              *) ;;
+            esac
+          done <<< "$RAW"
+          if [ -z "$SUMMARY" ]; then
+            SUMMARY=$'\n'"- Routine update: underlying components updated to the latest, no feature changes"
+          fi
+          CHANGELOG="What's new:$SUMMARY"
+          {
+            echo "RELEASE_CHANGELOG<<EOF"
+            echo "$CHANGELOG"
+            echo "EOF"
+          } >> "$GITHUB_ENV"
+          echo "=== PREV_TAG: ${PREV_TAG:-none} ==="
+          echo "$CHANGELOG"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create draft release
+        if: success()
+        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd  # v1
+        with:
+          tag: ${{ env.VERSION }}
+          name: ${{ env.RELEASE_NAME }}
+          artifacts: "release-files/*"
+          allowUpdates: false
+          draft: true
+          prerelease: ${{ env.IS_BETA == 'true' }}
+          body: |
+            ZWRT NSS firmware (IPQ807x, kernel ${{ env.KERNEL }}, NSS firmware ${{ env.FIRMWARE }}).
+
+            ${{ env.BETA_NOTE }}
+            ## Firmware files
+            ${{ env.FILE_LIST }}
+
+            Flash only the file for your device.
+
+            - Base tree: AgustinLorenzo/openwrt, branch main_nss_wifi_julius, commit ${{ env.BASE_REF }}
+
+            ## Update (changes in this build)
+            ${{ env.RELEASE_CHANGELOG }}
+
+            Flash: see the install section in the README. First install uses factory.bin; upgrade from a running OpenWrt uses sysupgrade.bin.
+
+            Default credentials (public defaults, change after flashing if you want):
+            - WiFi: SSID ZWRT (2.4G) / ZWRT_5G (5G), password 12345678 (WPA2)
+            - Root: password
+            - LAN: 192.168.1.1, hostname ZWRT
+            - Proxy core installed, unconfigured — manage it in LuCI (homeproxy).
+
+      # Draft digest verification (yingjiedev-style, two-phase): download
+      # the just-created draft's firmware and compare it against the
+      # checksum files in the build diagnostics (not release files). A
+      # mismatch fails the job. Only the next step publishes the
+      # release, so a bad release can never go public.
+      - name: Verify release digests
+        run: |
+          set -Eeuo pipefail
+          trap 'status=$?; printf "ERROR: command failed at line %s (exit %s): %s\n" "$LINENO" "$status" "$BASH_COMMAND" >&2; exit "$status"' ERR
+          attempt=1
+          until gh release download "$VERSION" --dir /tmp/release-verify --pattern '*' 2>/dev/null; do
+            if [ "$attempt" -ge 3 ]; then
+              echo "::error::RELEASE DOWNLOAD FAILED after 3 attempts"
+              exit 1
+            fi
+            echo "::warning::release download attempt $attempt failed, retrying..."
+            sleep "$((attempt * 5))"
+            attempt=$((attempt + 1))
+          done
+          cd /tmp/release-verify
+          # The draft contains only firmware; each device's checksum
+          # file lives in its diagnostics (not in the release), so
+          # check every downloaded firmware file against the combined
+          # checksum lines.
+          find "$GITHUB_WORKSPACE/all-artifacts" -name 'sha256sums.txt' -exec cat {} + > /tmp/combined-sha256sums.txt
+          [ -s /tmp/combined-sha256sums.txt ] || { echo "::error::no sha256sums.txt found in build artifacts" >&2; exit 1; }
+          sha256sum -c /tmp/combined-sha256sums.txt || { echo "::error::RELEASE DIGEST MISMATCH" >&2; exit 1; }
+          echo "=== RELEASE DIGESTS OK ==="
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Publish (fanha99/kuncy7 + yingjiedev-style, two-phase): the draft
+      # above passed digest verification; only now make it public.
+      # Main publishes a stable release (--latest); any other branch
+      # publishes a beta prerelease (never --latest).
+      - name: Publish release
+        run: |
+          set -Eeuo pipefail
+          trap 'status=$?; printf "ERROR: command failed at line %s (exit %s): %s\n" "$LINENO" "$status" "$BASH_COMMAND" >&2; exit "$status"' ERR
+          if [ "$BRANCH" = "refs/heads/main" ]; then
+            gh release edit "$VERSION" --draft=false --latest
+          else
+            gh release edit "$VERSION" --draft=false --prerelease
+          fi
+          echo "=== RELEASE PUBLISHED: $VERSION ==="
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

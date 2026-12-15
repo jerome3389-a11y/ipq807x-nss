@@ -3,6 +3,32 @@
 # (the uci-defaults mechanism removes this file afterwards).
 # No set -e: a failed step must not abort the rest.
 
+# --- Adblock: make sure the service is enabled ---
+# The feeds and adb_enabled='1' live in files/etc/config/adblock. The
+# service is enabled by default, so this is belt and braces: it starts
+# at its own boot order, after the network is up, and fetches the lists
+# then. No start here — this runs before network starts.
+/etc/init.d/adblock enable >/dev/null 2>&1
+
+# --- Timezone ---
+uci set system.@system[0].timezone='CST-8'
+uci set system.@system[0].zonename='Asia/Shanghai'
+# 24-hour clock in LuCI (Time Format, below the timezone setting):
+# clock_hourcycle 'h23' ('' = Default, 'h12' = 12-hour, 'h23' = 24-hour).
+uci set system.@system[0].clock_hourcycle='h23'
+uci commit system
+
+# --- LuCI HTTP only (no HTTPS) ---
+# uhttpd listens on 80 + 443 by default (self-signed cert, browser
+# warning on every login). This firmware does not need HTTPS for LuCI:
+# LAN is trusted, router is not exposed to WAN. Delete the HTTPS
+# listeners so uhttpd only serves HTTP. The TLS library itself stays
+# (opkg/adblock/wget need it for HTTPS downloads); only the LuCI
+# HTTPS listener is removed. uhttpd reads the config when it starts,
+# after uci-defaults, so this takes effect on first boot.
+uci delete uhttpd.main.listen_https 2>/dev/null
+uci commit uhttpd
+
 # --- Hostname: ZWRT ---
 # The base tree defaults the hostname to OpenWrt, and the Argon top
 # bar / login page brand text is the hostname. Set it here, on first
@@ -10,10 +36,6 @@
 # hostname: this file does not run again then.
 uci set system.@system[0].hostname='ZWRT'
 uci commit system
-
-# --- Argon as the default LuCI theme ---
-uci set luci.main.mediaurlbase='/luci-static/argon'
-uci commit luci
 
 # --- Firmware Version (LuCI status page) ---
 # Rewrite DISTRIB_DESCRIPTION cleanly: ZWRT + snapshot revision. The
