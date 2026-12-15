@@ -512,7 +512,7 @@ jobs:
           SYSUPGRADE_BIN="$(ls artifacts/*sysupgrade.bin)"
           mv "$SYSUPGRADE_BIN" "artifacts/ZWRT-${KERNEL}-${HW}-${{ github.run_number }}${VERSION##*${{ github.run_number }}}-sysupgrade.bin"
           INITRAMFS_UBI="$(ls artifacts/*-initramfs-factory.ubi)"
-          mv "$INITRAMFS_UBI" "artifacts/${HW}-${VERSION}-initramfs-factory.ubi"
+          mv "$INITRAMFS_UBI" "artifacts/ZWRT-${KERNEL}-${HW}-${{ github.run_number }}${VERSION##*${{ github.run_number }}}-initramfs-factory.ubi"
           cp openwrt/bin/targets/qualcommax/ipq807x/config.buildinfo diagnostics/ 2>/dev/null || true
           cp openwrt/bin/targets/qualcommax/ipq807x/feeds.buildinfo diagnostics/ 2>/dev/null || true
           # Package manifest: exactly what is inside the image.
@@ -670,10 +670,7 @@ jobs:
           VERSION=""
           for f in release-files/*-factory.ubi; do
             b="$(basename "$f")"
-            case "$b" in
-              AX3600-*) v="${b#AX3600-}" ;;
-              *) v="$b" ;;
-            esac
+            v="$(echo "$b" | sed -E 's/^(ZWRT-[0-9.]+)-[A-Z0-9-]+-([0-9]+(-beta)?)-.*/\1-\2/')"
             v="${v%-factory.ubi}"; v="${v%-initramfs}"
             if [ -z "$VERSION" ]; then
               VERSION="$v"
@@ -686,10 +683,7 @@ jobs:
           # Every sysupgrade.bin must carry the same version.
           for f in release-files/*sysupgrade.bin; do
             b="$(basename "$f")"
-            case "$b" in
-              AX3600-*) v="${b#AX3600-}" ;;
-              *) v="$b" ;;
-            esac
+            v="$(echo "$b" | sed -E 's/^(ZWRT-[0-9.]+)-[A-Z0-9-]+-([0-9]+(-beta)?)-.*/\1-\2/')"
             v="${v%-sysupgrade.bin}"
             [ "$VERSION" = "$v" ] || { echo "::error::sysupgrade version mismatch: $VERSION vs $v" >&2; exit 1; }
           done
