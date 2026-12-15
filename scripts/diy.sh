@@ -25,7 +25,7 @@
 # no PassWall.
 #
 # What it deliberately does NOT do: no LAN IP change (192.168.1.1;
-# hostname ZWRT is set by files/etc/uci-defaults/99-custom),
+# hostname ZWRT is set by files/etc/init.d/zwrt-boot),
 # no LuCI "Built by" injection, no log/cpufreq forcing (the target
 # files do not exist in the pinned tree — see §8), no CPU voltage
 # change, no GCC 13 pin, no MULTI_PROFILE, no sbwml golang fetch
