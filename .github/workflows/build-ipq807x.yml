@@ -464,6 +464,8 @@ jobs:
           mv "$INITRAMFS_UBI" "artifacts/${HW}-${VERSION}-initramfs-factory.ubi"
           cp openwrt/bin/targets/qualcommax/ipq807x/config.buildinfo diagnostics/ 2>/dev/null || true
           cp openwrt/bin/targets/qualcommax/ipq807x/feeds.buildinfo diagnostics/ 2>/dev/null || true
+          # Package manifest: exactly what is inside the image.
+          cp openwrt/bin/targets/qualcommax/ipq807x/*.manifest diagnostics/
           cp full.config diagnostics/full.config
           cp openwrt/third-party-sources.txt diagnostics/ 2>/dev/null || true
           cp feeds-installed.txt diagnostics/ 2>/dev/null || true
