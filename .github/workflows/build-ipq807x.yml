@@ -41,7 +41,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: '[{"device":"xiaomi_ax3600","short":"ax3600"}]'
+        include:
+          - device: xiaomi_ax3600
+            short: ax3600
     name: Build ${{ matrix.device }} (NSS FW ${{ inputs.firmware }})
     runs-on: ubuntu-latest
     timeout-minutes: 300
