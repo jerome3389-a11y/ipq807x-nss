@@ -46,9 +46,9 @@ TEST_BRANCH = "test"
 BUILD_WORKFLOW = "build.yml"
 
 BASE = {
-    "repo": "laipeng668/immortalwrt",
-    "branch": "openwrt-25.12",
-    "label": "base tree (laipeng668/immortalwrt)",
+    "repo": "AgustinLorenzo/openwrt",
+    "branch": "main_nss_wifi_julius",
+    "label": "base tree (AgustinLorenzo/openwrt)",
 }
 NSS = {
     "repo": "laipeng668/nss-packages",
