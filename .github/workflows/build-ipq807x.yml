@@ -398,7 +398,7 @@ jobs:
             # exactly which build is running (same formula as the
             # release file name).
             KVER=$(grep -oE 'KERNEL_(TESTING_)?PATCHVER:=[0-9.]+' target/linux/qualcommax/Makefile | tail -1 | cut -d= -f2)
-            BVER="${KVER}-${{ inputs.firmware }}-${{ github.run_number }}-${{ github.run_attempt }}"
+            BVER="${KVER}-${{ inputs.firmware }}-${{ github.run_number }}"
             if [ "${{ github.ref }}" != "refs/heads/main" ]; then BVER="${BVER}-beta"; fi
             echo "$BVER" > files/etc/zwrt-version
             echo "=== BAKED VERSION: $BVER ==="
@@ -504,7 +504,7 @@ jobs:
           fi
           [ -n "$KERNEL" ] || KERNEL="$(grep -E '^KERNEL_PATCHVER:=' openwrt/target/linux/qualcommax/Makefile | head -1 | cut -d= -f2 | tr -d ' ' || true)"
           [ -n "$KERNEL" ] || { echo "ERROR: cannot read kernel version" >&2; exit 1; }
-          VERSION="${KERNEL}-$FIRMWARE-${{ github.run_number }}-${{ github.run_attempt }}"
+          VERSION="${KERNEL}-$FIRMWARE-${{ github.run_number }}"
           if [ "$BRANCH" != "refs/heads/main" ]; then VERSION="${VERSION}-beta"; fi
           FACTORY_UBI="$(ls artifacts/*-squashfs-factory.ubi)"
           mv "$FACTORY_UBI" "artifacts/${HW}-${VERSION}-factory.ubi"
@@ -692,7 +692,7 @@ jobs:
             v="${v%-sysupgrade.bin}"
             [ "$VERSION" = "$v" ] || { echo "::error::sysupgrade version mismatch: $VERSION vs $v" >&2; exit 1; }
           done
-          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+-[0-9.]+-[0-9]+-[0-9]+(-beta)?$' || { echo "::error::version does not look like kernel-NSS-run-attempt: $VERSION" >&2; exit 1; }
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+-[0-9.]+-[0-9]+(-beta)?$' || { echo "::error::version does not look like kernel-NSS-run: $VERSION" >&2; exit 1; }
           KERNEL="${VERSION%%-*}"
           if [ "$BRANCH" = "refs/heads/main" ]; then
             IS_BETA="false"
