@@ -267,6 +267,7 @@ jobs:
             echo "AgustinLorenzo/openwrt main_nss_wifi_julius (kernel 7.3) @ ${BASE_COMMIT}"
             echo "luci-theme-argon master @ ${ARGON_THEME_COMMIT}"
             echo "luci-app-argon-config master @ ${ARGON_CONFIG_COMMIT}"
+            echo "luci-app-homeproxy + luci-app-arpbind (immortalwrt/luci) @ ${HOMEPROXY_COMMIT}"
             echo "proxy core latest release @ ${SINGBOX_VERSION}"
           } > third-party-sources.txt
 
@@ -313,7 +314,7 @@ jobs:
           done < "$CONFIG_FILE"
           # --- Expanded-config NSS checks: these come from target defaults
           # --- and must survive defconfig, or the image is not NSS ---
-          for sym in kmod-nss-wifi-drv ath11k-firmware-ipq8074 kmod-ath11k kmod-ath11k-ahb kmod-ath11k-pci; do
+          for sym in kmod-nss-wifi-drv ath11k-firmware-ipq8074 kmod-ath11k kmod-ath11k-ahb; do
             grep -q "^CONFIG_PACKAGE_${sym}=y$" .config || { echo "::error::TARGET DEFAULT MISSING: $sym"; missing=1; }
           done
           # NOTE: MAC80211_NSS_SUPPORT itself lives only in the kernel

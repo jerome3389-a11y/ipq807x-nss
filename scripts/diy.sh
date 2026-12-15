@@ -21,7 +21,7 @@
 # (reproducible core); the other feeds float to their branch HEAD
 # on every build (user decision 2026-12-08).
 #
-# The proxy is managed in LuCI (homeproxy, from the luci feed);
+# The proxy is managed in LuCI (homeproxy, fetched in section 3);
 # no PassWall.
 #
 # What it deliberately does NOT do (project features left out — see the
@@ -118,6 +118,27 @@ replace_checked() {
 rm -rf package/luci-theme-argon package/luci-app-argon-config
 fetch_source https://github.com/jerrykuku/luci-theme-argon package/luci-theme-argon Makefile master ARGON_THEME_COMMIT
 fetch_source https://github.com/jerrykuku/luci-app-argon-config package/luci-app-argon-config Makefile master ARGON_CONFIG_COMMIT
+
+# --- 3. homeproxy + arpbind (ImmortalWrt luci feed only) ---
+# Neither package exists in the AgustinLorenzo/openwrt luci feed
+# (verified 2026-12-15); both live in immortalwrt/luci. Sparse-clone
+# just those two application dirs into package/ and fix their
+# ../../luci.mk include for the package/ location.
+rm -rf /tmp/immortalwrt-luci package/luci-app-homeproxy package/luci-app-arpbind
+git clone --depth 1 --filter=blob:none --sparse https://github.com/immortalwrt/luci.git /tmp/immortalwrt-luci
+git -C /tmp/immortalwrt-luci sparse-checkout set applications/luci-app-homeproxy applications/luci-app-arpbind
+cp -a /tmp/immortalwrt-luci/applications/luci-app-homeproxy package/luci-app-homeproxy
+cp -a /tmp/immortalwrt-luci/applications/luci-app-arpbind package/luci-app-arpbind
+sed -i 's|include ../../luci.mk|include $(TOPDIR)/feeds/luci/luci.mk|' \
+    package/luci-app-homeproxy/Makefile package/luci-app-arpbind/Makefile
+grep -q 'feeds/luci/luci.mk' package/luci-app-homeproxy/Makefile
+grep -q 'feeds/luci/luci.mk' package/luci-app-arpbind/Makefile
+HOMEPROXY_COMMIT="$(git -C /tmp/immortalwrt-luci rev-parse HEAD)"
+export HOMEPROXY_COMMIT
+if [ -n "${GITHUB_ENV:-}" ]; then
+    printf 'HOMEPROXY_COMMIT=%s\n' "$HOMEPROXY_COMMIT" >> "$GITHUB_ENV"
+fi
+printf 'homeproxy+arpbind from immortalwrt/luci @ %s\n' "$HOMEPROXY_COMMIT"
 # --- 4. Proxy core latest release (user decision 2026-11-06) ---
 # The proxy core comes from the packages feed (net/sing-box), whose
 # version lags (1.12.25 at the feed tip, while the latest release is
