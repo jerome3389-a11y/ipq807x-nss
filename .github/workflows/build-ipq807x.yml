@@ -398,7 +398,8 @@ jobs:
             # exactly which build is running (same formula as the
             # release file name).
             KVER=$(grep -oE 'KERNEL_(TESTING_)?PATCHVER:=[0-9.]+' target/linux/qualcommax/Makefile | tail -1 | cut -d= -f2)
-            BVER="${KVER}-${{ inputs.firmware }}-${{ github.run_number }}"
+            HW="AX3600"
+            BVER="ZWRT-${KVER}-${HW}-${{ github.run_number }}"
             if [ "${{ github.ref }}" != "refs/heads/main" ]; then BVER="${BVER}-beta"; fi
             echo "$BVER" > files/etc/zwrt-version
             echo "=== BAKED VERSION: $BVER ==="
@@ -504,12 +505,12 @@ jobs:
           fi
           [ -n "$KERNEL" ] || KERNEL="$(grep -E '^KERNEL_PATCHVER:=' openwrt/target/linux/qualcommax/Makefile | head -1 | cut -d= -f2 | tr -d ' ' || true)"
           [ -n "$KERNEL" ] || { echo "ERROR: cannot read kernel version" >&2; exit 1; }
-          VERSION="${KERNEL}-$FIRMWARE-${{ github.run_number }}"
+          VERSION="ZWRT-${KERNEL}-${{ github.run_number }}"
           if [ "$BRANCH" != "refs/heads/main" ]; then VERSION="${VERSION}-beta"; fi
           FACTORY_UBI="$(ls artifacts/*-squashfs-factory.ubi)"
-          mv "$FACTORY_UBI" "artifacts/${HW}-${VERSION}-factory.ubi"
+          mv "$FACTORY_UBI" "artifacts/ZWRT-${KERNEL}-${HW}-${{ github.run_number }}${VERSION##*${{ github.run_number }}}-factory.ubi"
           SYSUPGRADE_BIN="$(ls artifacts/*sysupgrade.bin)"
-          mv "$SYSUPGRADE_BIN" "artifacts/${HW}-${VERSION}-sysupgrade.bin"
+          mv "$SYSUPGRADE_BIN" "artifacts/ZWRT-${KERNEL}-${HW}-${{ github.run_number }}${VERSION##*${{ github.run_number }}}-sysupgrade.bin"
           INITRAMFS_UBI="$(ls artifacts/*-initramfs-factory.ubi)"
           mv "$INITRAMFS_UBI" "artifacts/${HW}-${VERSION}-initramfs-factory.ubi"
           cp openwrt/bin/targets/qualcommax/ipq807x/config.buildinfo diagnostics/ 2>/dev/null || true
@@ -692,8 +693,8 @@ jobs:
             v="${v%-sysupgrade.bin}"
             [ "$VERSION" = "$v" ] || { echo "::error::sysupgrade version mismatch: $VERSION vs $v" >&2; exit 1; }
           done
-          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+-[0-9.]+-[0-9]+(-beta)?$' || { echo "::error::version does not look like kernel-NSS-run: $VERSION" >&2; exit 1; }
-          KERNEL="${VERSION%%-*}"
+          echo "$VERSION" | grep -Eq '^ZWRT-[0-9]+\.[0-9]+-[0-9]+(-beta)?$' || { echo "::error::version does not look like kernel-NSS-run: $VERSION" >&2; exit 1; }
+          KERNEL="$(echo "$VERSION" | cut -d- -f2)"
           if [ "$BRANCH" = "refs/heads/main" ]; then
             IS_BETA="false"
             RELEASE_NAME="ZWRT IPQ807x NSS FW $FIRMWARE - Kernel $KERNEL (Build #${{ github.run_number }})"
