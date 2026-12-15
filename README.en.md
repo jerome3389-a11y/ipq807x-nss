@@ -1,6 +1,6 @@
 # ZWRT IPQ807x NSS
 
-OpenWrt firmware for the Xiaomi AX3600 with Qualcomm NSS hardware acceleration.
+OpenWrt firmware for the Xiaomi/小米 AX3600 with Qualcomm NSS hardware acceleration.
 
 [简体中文](README.md) · English
 
@@ -14,7 +14,7 @@ Overview, features, download: [zwrt.us.ci](https://zwrt.us.ci) · [Releases](htt
 
 | Board | Device | Status |
 |---|---|---|
-| AX3600 | Xiaomi AX3600 (5 GHz 160 MHz) | Not yet verified |
+| AX3600 | Xiaomi/小米 AX3600 (5 GHz 160 MHz) | Not yet verified |
 | Other models | — | Not supported — wrong flash bricks it |
 
 ## Flashing
