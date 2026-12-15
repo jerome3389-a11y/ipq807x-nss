@@ -7,9 +7,7 @@ package silently dropped via an unmet dependency does NOT appear as a
 dropped config line, so the fragment-survival guard cannot catch it;
 this check closes that hole.
 
-Parser validated against real build targetinfo (2026-12-14: M79A and
-JDCloud zero warnings, M81 exactly the allowlisted package below), so
-it fails the build on a confirmed missing package. A crash or a
+It fails the build on a confirmed missing package. A crash or a
 missing input file prints a note and exits 0: a broken checker must
 never block a build, but a confirmed missing device package must.
 
@@ -19,17 +17,12 @@ reason. Anything not listed here fails.
 Usage: check-device-packages.py <config> <targetinfo> <device>
   config:     .config after defconfig
   targetinfo: tmp/info/.targetinfo-<target> (e.g. qualcommax)
-  device:     profile name, e.g. xiaomi_cr8806 / jdcloud_re-ss-01
+  device:     profile name, e.g. xiaomi_ax3600
 """
 import re
 import sys
 
-ALLOWLIST = {
-    # M81 has no ipq-wifi package by design: its board-2.bin files
-    # ship via the files overlay, fetched at build time from
-    # hzyitc/openwrt-redmi-ax3000 and sha256-verified in the workflow.
-    "xiaomi_cr8808": {"ipq-wifi-xiaomi_cr8806"},
-}
+ALLOWLIST = {}  # AX3600: no by-design omissions
 
 
 def norm(s):

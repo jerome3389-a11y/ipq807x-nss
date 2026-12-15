@@ -60,6 +60,16 @@ jobs:
           # all older commits) present in the clone.
           fetch-depth: 0
 
+      - name: Check repository consistency
+        run: |
+          set -Eeuo pipefail
+          # Fail in seconds, before apt/clone/feeds: every file the
+          # workflow references must exist on this branch, main/test
+          # file lists must match (allowlist in the script), overlay
+          # scripts must be executable in git, shell/JS/YAML must parse.
+          git fetch --quiet origin main test
+          python3 scripts/check-repo.py
+
       - name: Set up environment
         run: |
           set -Eeuo pipefail
@@ -157,25 +167,12 @@ jobs:
           restore-keys: |
             ipq807x-${{ env.DEVICE }}-dl-
 
-      # KNOWN-BENIGN WARNINGS (documented, not ignored — build #3 audit):
-      # `feeds install -a` + `make defconfig` emit Makefile dependency
-      # warnings for packages whose deps don't exist in the feed index.
-      # Verified benign (build #3: build succeeded, guard green, all
-      # selected packages present): the warning packages are NOT selected
-      # by our configs (openvswitch, jool, policycoreutils, pcat-manager,
-      # audit, lldpd, autocore, kexec-tools, arm-trusted-firmware-
-      # microchipsw), so they are never built. The three that touch used
-      # packages are optional/resolution artifacts: busybox -> libpam /
-      # libtirpc (optional applets, not needed), mac80211 -> kmod-qca-
-      # nss-drv (built fine via the nss feed; index-resolution artifact),
-      # default-settings -> luci (installed; artifact) and
-      # luci-i18n-base-zh-cn (Chinese translations, deliberately removed
-      # by the no-Chinese trim — expected). kmod-nf-conntrack6 (kernel
-      # 6.12 removed it; openvswitch/jool still declare it) is not
-      # referenced anywhere in this repo. These live in the upstream
-      # feed trees, not in this repo — do NOT patch feed Makefiles to
-      # silence them (fragile, unnecessary modification). If a future
-      # feed pin changes them, re-audit; do not chase them per-build.
+      # Feed/defconfig warnings are audited per build from the job
+      # log (every entry understood, not just success/failure).
+      # Recursive-dependency warnings seen 2026-12-15 (qt5/qt6,
+      # netatalk, homeproxy/sing-box-tiny) are feed-index artifacts:
+      # none of those packages is selected except homeproxy, whose
+      # symbols survive defconfig (guard below proves it).
       - name: Update and install feeds
         run: |
           set -Eeuo pipefail
@@ -285,7 +282,7 @@ jobs:
             cp dts/*.dts openwrt/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ 2>/dev/null || true
             echo "Custom DTS files installed" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "No custom DTS (both devices are in-tree)" >> "$GITHUB_STEP_SUMMARY"
+            echo "No custom DTS (device is in-tree)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Apply device config
@@ -352,10 +349,11 @@ jobs:
           # repo's files/ and scripts/ are addressed WITHOUT a ../
           # prefix. (A ../ prefix here broke the check: the glob matched
           # nothing and dash -n failed on the literal pattern.)
-          for f in files/etc/uci-defaults/* scripts/*.sh; do
+          for f in files/etc/uci-defaults/* files/etc/init.d/*; do
             [ -f "$f" ] || continue
             dash -n "$f" || { echo "::error::dash -n failed: $f" >&2; exit 1; }
           done
+          bash -n scripts/diy.sh || { echo "::error::bash -n failed: scripts/diy.sh" >&2; exit 1; }
           echo "All overlay + DIY shell scripts pass dash -n" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install files overlay
@@ -414,20 +412,26 @@ jobs:
         run: |
           set -Eeuo pipefail
           cd openwrt
-          FACTORY=$(ls bin/targets/qualcommax/ipq807x/*${{ env.DEVICE }}*-squashfs-factory.bin)
+          # AX3600 is Device/UbiFit: factory image is factory.ubi
+          # (UBI), not factory.bin (that is EmmcImage, JDCloud).
+          # First install also needs initramfs-factory.ubi.
+          FACTORY=$(ls bin/targets/qualcommax/ipq807x/*${{ env.DEVICE }}*-squashfs-factory.ubi)
           SYSUPGRADE=$(ls bin/targets/qualcommax/ipq807x/*${{ env.DEVICE }}*-squashfs-sysupgrade.bin)
+          INITRAMFS=$(ls bin/targets/qualcommax/ipq807x/*${{ env.DEVICE }}*-initramfs-factory.ubi)
           echo "FACTORY=$FACTORY" >> "$GITHUB_ENV"
           echo "SYSUPGRADE=$SYSUPGRADE" >> "$GITHUB_ENV"
-          python3 ../scripts/verify-factory-bin.py "$FACTORY" "$SYSUPGRADE"
+          echo "INITRAMFS=$INITRAMFS" >> "$GITHUB_ENV"
+          python3 ../scripts/verify-images.py "$FACTORY" "$SYSUPGRADE" "$INITRAMFS"
 
       - name: Stage artifacts
         run: |
           set -Eeuo pipefail
           trap 'status=$?; printf "ERROR: command failed at line %s (exit %s): %s\n" "$LINENO" "$status" "$BASH_COMMAND" >&2; exit "$status"' ERR
           mkdir -p artifacts diagnostics
-          cp "openwrt/${{ env.FACTORY }}" artifacts/ 2>/dev/null || true
-          cp "openwrt/${{ env.SYSUPGRADE }}" artifacts/ 2>/dev/null || true
-          # Rename the firmware to <HW>-<VERSION>-factory.bin
+          cp "openwrt/${{ env.FACTORY }}" artifacts/
+          cp "openwrt/${{ env.SYSUPGRADE }}" artifacts/
+          cp "openwrt/${{ env.INITRAMFS }}" artifacts/
+          # Rename the firmware to <HW>-<VERSION>-factory.ubi
           # (hardware label, not profile name): the OpenWrt-generated
           # name carries xiaomi_ax3600, which is the profile, not
           # the label users see. The version carries no hardware label
@@ -442,9 +446,8 @@ jobs:
             *) HW="${{ env.SHORT }}" ;;
           esac
           # CONFIG_TESTING_KERNEL=y builds KERNEL_TESTING_PATCHVER,
-          # not the Makefile's default KERNEL_PATCHVER
-          # on the immortalwrt base); the version name must carry
-          # the kernel actually built.
+          # not the Makefile's default KERNEL_PATCHVER; the version
+          # name must carry the kernel actually built.
           KERNEL=""
           if grep -q '^CONFIG_TESTING_KERNEL=y' openwrt/.config; then
             KERNEL="$(grep -E '^KERNEL_TESTING_PATCHVER:=' openwrt/target/linux/qualcommax/Makefile | head -1 | cut -d= -f2 | tr -d ' ' || true)"
@@ -453,10 +456,12 @@ jobs:
           [ -n "$KERNEL" ] || { echo "ERROR: cannot read kernel version" >&2; exit 1; }
           VERSION="${KERNEL}-$FIRMWARE-${{ github.run_number }}-${{ github.run_attempt }}"
           if [ "$BRANCH" != "refs/heads/main" ]; then VERSION="${VERSION}-beta"; fi
-          FACTORY_BIN="$(ls artifacts/*factory.bin 2>/dev/null | head -1 || true)"
-          [ -n "$FACTORY_BIN" ] && mv "$FACTORY_BIN" "artifacts/${HW}-${VERSION}-factory.bin"
-          SYSUPGRADE_BIN="$(ls artifacts/*sysupgrade.bin 2>/dev/null | head -1 || true)"
-          [ -n "$SYSUPGRADE_BIN" ] && mv "$SYSUPGRADE_BIN" "artifacts/${HW}-${VERSION}-sysupgrade.bin"
+          FACTORY_UBI="$(ls artifacts/*-squashfs-factory.ubi)"
+          mv "$FACTORY_UBI" "artifacts/${HW}-${VERSION}-factory.ubi"
+          SYSUPGRADE_BIN="$(ls artifacts/*sysupgrade.bin)"
+          mv "$SYSUPGRADE_BIN" "artifacts/${HW}-${VERSION}-sysupgrade.bin"
+          INITRAMFS_UBI="$(ls artifacts/*-initramfs-factory.ubi)"
+          mv "$INITRAMFS_UBI" "artifacts/${HW}-${VERSION}-initramfs-factory.ubi"
           cp openwrt/bin/targets/qualcommax/ipq807x/config.buildinfo diagnostics/ 2>/dev/null || true
           cp openwrt/bin/targets/qualcommax/ipq807x/feeds.buildinfo diagnostics/ 2>/dev/null || true
           cp full.config diagnostics/full.config
@@ -464,8 +469,9 @@ jobs:
           cp feeds-installed.txt diagnostics/ 2>/dev/null || true
           # Both images are mandatory; fail loudly without either so
           # a release is never incomplete.
-          ls artifacts/*factory.bin
+          ls artifacts/*-factory.ubi
           ls artifacts/*sysupgrade.bin
+          ls artifacts/*-initramfs-factory.ubi
           cd artifacts && sha256sum * > ../diagnostics/sha256sums.txt
           ls -l ../artifacts ../diagnostics
 
@@ -536,7 +542,7 @@ jobs:
           set -Eeuo pipefail
           cd openwrt
           echo "=== .config (relevant lines) ===" || true
-          grep -E 'CONFIG_(TARGET_qualcommax|PACKAGE_(kmod-qca-nss|nss-firmware|ath11k|wpad)|NSS_|ATH11K|DRIVER_11)' .config 2>/dev/null | sort || true
+          grep -E 'CONFIG_(TARGET_qualcommax|PACKAGE_(kmod-nss|nss-firmware|ath11k|ath10k|wpad)|NSS_|ATH11K|DRIVER_11)' .config 2>/dev/null | sort || true
           echo "=== Last 200 build log lines ===" || true
           find . -name '*.log' -newer .config -print 2>/dev/null | head -5 || true
           echo "=== Disk ===" || true
@@ -585,14 +591,15 @@ jobs:
           # normal for a single-device run, not an error.
           gh run download "${{ github.run_id }}" --name "ipq807x-ax3600-nss-$FIRMWARE" --dir all-artifacts/ax3600 2>/dev/null || echo "(AX3600 artifact not found)"
           # Collect every firmware image, whatever sub-directory the
-          # download laid out (find, not a fixed path): factory.bin
+          # download laid out (find, not a fixed path): factory.ubi
           # (first install) and sysupgrade.bin (upgrade from a
           # running OpenWrt).
-          find all-artifacts -name '*factory.bin' -exec cp {} release-files/ \; 2>/dev/null || true
-          find all-artifacts -name '*sysupgrade.bin' -exec cp {} release-files/ \; 2>/dev/null || true
+          find all-artifacts -name '*-factory.ubi' -exec cp {} release-files/ \;
+          find all-artifacts -name '*sysupgrade.bin' -exec cp {} release-files/ \;
           ls -l release-files/
-          [ -n "$(ls release-files/*factory.bin 2>/dev/null)" ] || { echo "::error::no factory.bin found in build artifacts" >&2; exit 1; }
+          [ -n "$(ls release-files/*-factory.ubi 2>/dev/null)" ] || { echo "::error::no factory.ubi found in build artifacts" >&2; exit 1; }
           [ -n "$(ls release-files/*sysupgrade.bin 2>/dev/null)" ] || { echo "::error::no sysupgrade.bin found in build artifacts" >&2; exit 1; }
+          [ -n "$(ls release-files/*-initramfs-factory.ubi 2>/dev/null)" ] || { echo "::error::no initramfs-factory.ubi found in build artifacts" >&2; exit 1; }
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -601,19 +608,19 @@ jobs:
           set -Eeuo pipefail
           trap 'status=$?; printf "ERROR: command failed at line %s (exit %s): %s\n" "$LINENO" "$status" "$BASH_COMMAND" >&2; exit "$status"' ERR
           # The version is read back from the firmware file names
-          # (<HW>-<version>-factory.bin), which the build jobs
+          # (<HW>-<version>-factory.ubi), which the build jobs
           # wrote — the file name is the ground truth. All files in
           # one build must share one version; anything else fails.
           # Strip the known hardware label (AX3600) instead of
           # cutting at the first hyphen.
           VERSION=""
-          for f in release-files/*factory.bin; do
+          for f in release-files/*-factory.ubi; do
             b="$(basename "$f")"
             case "$b" in
               AX3600-*) v="${b#AX3600-}" ;;
               *) v="$b" ;;
             esac
-            v="${v%-factory.bin}"
+            v="${v%-factory.ubi}"; v="${v%-initramfs}"
             if [ -z "$VERSION" ]; then
               VERSION="$v"
             elif [ "$VERSION" != "$v" ]; then
@@ -654,11 +661,12 @@ jobs:
           # Only devices actually built in this run are listed.
           {
             echo "FILE_LIST<<EOF"
-            for f in release-files/*.bin; do
+            for f in release-files/*.bin release-files/*.ubi; do
               [ -e "$f" ] || continue
               b="$(basename "$f")"
               case "$b" in
-                AX3600-*factory.bin) echo "- AX3600 (Xiaomi AX3600, untested) first install: $b" ;;
+                AX3600-*-initramfs-factory.ubi) echo "- AX3600 (Xiaomi AX3600, untested) first install initramfs: $b" ;;
+                AX3600-*factory.ubi) echo "- AX3600 (Xiaomi AX3600, untested) factory image: $b" ;;
                 AX3600-*sysupgrade.bin) echo "- AX3600 (Xiaomi AX3600, untested) upgrade: $b" ;;
                 *) echo "- $b" ;;
               esac
@@ -753,7 +761,7 @@ jobs:
             ## Update (changes in this build)
             ${{ env.RELEASE_CHANGELOG }}
 
-            Flash: see the install section in the README. First install uses factory.bin; upgrade from a running OpenWrt uses sysupgrade.bin.
+            Flash: see the install section in the README. First install uses the initramfs-factory.ubi image, then sysupgrade.bin; upgrade from a running OpenWrt uses sysupgrade.bin.
 
             Default credentials (public defaults, change after flashing if you want):
             - WiFi: SSID ZWRT (2.4G) / ZWRT_5G (5G), password 12345678 (WPA2)

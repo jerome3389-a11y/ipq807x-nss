@@ -1,3 +1,3 @@
 # Validation
 
-Build-verified only. No device verification yet.
+Not yet verified on hardware. Build status: see Actions.

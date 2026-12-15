@@ -9,8 +9,8 @@
 #      packages feed lags, so resolve the latest release on every
 #      build and rewrite the feed package's PKG_VERSION + PKG_HASH
 #      in place; recorded in third-party-sources.txt.
-#   5. Fork sysctl tunings (min_free_kbytes / swappiness /
-#      netdev_max_backlog / printk) on the tree's sysctl.conf.
+#   5. Sysctl tunings: NOT here — files/etc/sysctl.conf overlay
+#      (it replaces the base-files file; see section 5).
 #   6. Fork rc.local additions (LRU_GEN enable + noatime remount).
 #
 # Standing rule (user decision 2026-11-06): ALL plugins and
@@ -24,9 +24,8 @@
 # The proxy is managed in LuCI (homeproxy, fetched in section 3);
 # no PassWall.
 #
-# What it deliberately does NOT do (project features left out — see the
-# parity table and the notes at the end of this script): no LAN IP /
-# hostname change (firmware defaults stay 192.168.1.1 / OpenWrt),
+# What it deliberately does NOT do: no LAN IP change (192.168.1.1;
+# hostname ZWRT is set by files/etc/uci-defaults/99-custom),
 # no LuCI "Built by" injection, no log/cpufreq forcing (the target
 # files do not exist in the pinned tree — see §8), no CPU voltage
 # change, no GCC 13 pin, no MULTI_PROFILE, no sbwml golang fetch
@@ -199,39 +198,10 @@ fi
 printf 'sing-box latest: %s (sha256 %s)\n' "$SINGBOX_VERSION" "$SINGBOX_HASH"
 printf 'SINGBOX_VERSION=%s\n' "$SINGBOX_VERSION" >> "$GITHUB_ENV"
 
-# --- 5. Project sysctl tunings (fail loudly if the target is absent) ---
-# This project's own set_sysctl (awk rewrite that drops any
-# existing line for the key, then appends key=value). The target
-# package/base-files/files/etc/sysctl.conf EXISTS in the pinned tree
-# (verified 2026-11-05), so this must succeed — a missing file fails
-# the build instead of silently skipping the tuning.
-set_sysctl() {
-    local key="$1"
-    local value="$2"
-    local file="package/base-files/files/etc/sysctl.conf"
-    local temporary_file="${file}.tmp"
-
-    if [ ! -f "$file" ]; then
-        printf 'Required file not found: %s\n' "$file" >&2
-        return 1
-    fi
-
-    awk -v key="$key" '{
-        line = $0
-        sub(/^[[:space:]]*/, "", line)
-        split(line, parts, "=")
-        name = parts[1]
-        gsub(/[[:space:]]/, "", name)
-        if (name != key) print
-    }' "$file" > "$temporary_file"
-    printf '%s=%s\n' "$key" "$value" >> "$temporary_file"
-    mv "$temporary_file" "$file"
-}
-
-set_sysctl vm.min_free_kbytes 16384
-set_sysctl vm.swappiness 10
-set_sysctl net.core.netdev_max_backlog 10000
-set_sysctl kernel.printk '0 0 0 0'
+# --- 5. Sysctl tunings live in files/etc/sysctl.conf (overlay) ---
+# The overlay replaces the base-files sysctl.conf in the image, so
+# writing sysctl here would be silently overwritten. Do not add
+# set_sysctl back; edit the overlay file instead.
 
 # --- 6. Project rc.local additions (fail loudly if the target is absent) ---
 # This project's own ensure_rc_command: each command is inserted
@@ -269,22 +239,14 @@ ensure_rc_command 'mount -o remount,noatime,nodiratime /'
 # Log settings (circular, size 64) and the cpufreq performance
 # governor are SKIPPED, not silently skipped: the upstream steps guard
 # them with `if [ -f ... ]` and print "Skipping…" when the file is
-# absent. In the pinned LiBwrt tree there is NO
+# absent. In the pinned base tree there is NO
 # package/base-files/files/etc/config/ directory at all, so both
 # targets (etc/config/system, etc/config/cpufreq) are absent and
 # the upstream steps would have been no-ops on this tree. If a later
 # base-tree bump adds those files, add the tunings here with
 # replace_checked (fail loud), not with an if-guard.
-# Also deliberately NOT added (per the user's 取其精华去其糟粕 rule):
-# "Built by Roc" LuCI status injection (upstream author's branding);
-# CONFIG_GCC_VERSION_13 pin (risky, no benefit stated); CPU 1.5 GHz
-# voltage tweak (commented out in the upstream script itself — not in the user's
-# live firmware); MULTI_PROFILE + PER_DEVICE_ROOTFS (the scaffold's
-# per-device configs + caller all-default already cover both
-# devices); CONFIG_DEFAULT_TCP_CONG (dropped by defconfig; 99-custom
-# sets BBR at first boot); the upstream's "# CONFIG_FEED_* is not set"
-# lines (stale; feeds are enabled via feeds.conf); the disabled
-# fs/bluetooth/ikconfig/ir/sound/usb-audio/nfc/hamradio lines
-# (no-ops on this tree).
+# Also deliberately NOT added: other projects' branding injections,
+# GCC version pins, CPU voltage tweaks, MULTI_PROFILE (one config
+# per device + matrix covers it).
 
 echo "=== DIY OK ==="

@@ -6,7 +6,7 @@ Xiaomi AX3600 的 OpenWrt 固件，Qualcomm NSS 硬件加速。
 
 介绍、特性、下载：[zwrt.us.ci](https://zwrt.us.ci) · [Releases 下载](https://github.com/jerome3389-a11y/ipq807x-nss/releases)
 
-> 状态：项目搭建中，只构建验证，未真机验证。
+> 状态：项目搭建中，未真机验证。
 >
 > 上游：[AgustinLorenzo/openwrt](https://github.com/AgustinLorenzo/openwrt)
 
@@ -41,6 +41,4 @@ Xiaomi AX3600 的 OpenWrt 固件，Qualcomm NSS 硬件加速。
 
 ## 注意事项
 
-- 内核 flow offloading 必须关，否则 NSS 加速失效
-- NSS 固件 12.5 不支持 Mesh 硬件加速（只有 11.4 支持）
 - NSS 固件是专有二进制 blob；caldata 来自设备自己的 ART 分区

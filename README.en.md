@@ -6,7 +6,7 @@ OpenWrt firmware for the Xiaomi AX3600 with Qualcomm NSS hardware acceleration.
 
 Overview, features, download: [zwrt.us.ci](https://zwrt.us.ci) · [Releases](https://github.com/jerome3389-a11y/ipq807x-nss/releases)
 
-> Status: project scaffold, build-verified only, not yet verified on hardware.
+> Status: project scaffold, not yet verified on hardware.
 >
 > Upstream: [AgustinLorenzo/openwrt](https://github.com/AgustinLorenzo/openwrt)
 
@@ -41,6 +41,4 @@ Base AgustinLorenzo/openwrt `main_nss_wifi_julius` (pinned), kernel 7.3, NSS fir
 
 ## Notes
 
-- Kernel flow offloading must stay off, or NSS acceleration stops working
-- NSS firmware 12.5 has no Mesh hardware acceleration (only 11.4 does)
 - NSS firmware is a proprietary binary blob; caldata comes from the device's own ART partition
