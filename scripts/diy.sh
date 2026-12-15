@@ -5,7 +5,7 @@
 # What it does, and only this:
 #   2. Fetch Argon theme + argon-config (latest master, like the
 #      CR880x project; recorded in third-party-sources.txt).
-#   4. Proxy core latest release (user decision 2026-11-06): the
+#   4. Proxy core latest release : the
 #      packages feed lags, so resolve the latest release on every
 #      build and rewrite the feed package's PKG_VERSION + PKG_HASH
 #      in place; recorded in third-party-sources.txt.
@@ -13,13 +13,13 @@
 #      (it replaces the base-files file; see section 5).
 #   6. Fork rc.local additions (LRU_GEN enable + noatime remount).
 #
-# Standing rule (user decision 2026-11-06): ALL plugins and
+# Standing rule : ALL plugins and
 # software use the LATEST version on every build, automatically.
 # That is why Argon and the proxy core are both
 # fetched at their latest on every build (master / latest release),
 # never a pinned commit. The base tree and the NSS feed stay PINNED
 # (reproducible core); the other feeds float to their branch HEAD
-# on every build (user decision 2026-12-08).
+# on every build .
 #
 # The proxy is managed in LuCI (homeproxy, fetched in section 3);
 # no PassWall.
@@ -138,7 +138,7 @@ if [ -n "${GITHUB_ENV:-}" ]; then
     printf 'HOMEPROXY_COMMIT=%s\n' "$HOMEPROXY_COMMIT" >> "$GITHUB_ENV"
 fi
 printf 'homeproxy+arpbind from immortalwrt/luci @ %s\n' "$HOMEPROXY_COMMIT"
-# --- 4. Proxy core latest release (user decision 2026-11-06) ---
+# --- 4. Proxy core latest release  ---
 # The proxy core comes from the packages feed (net/sing-box), whose
 # version lags (1.12.25 at the feed tip, while the latest release is
 # newer). The user ordered all plugins/software to use the latest
