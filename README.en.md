@@ -42,3 +42,15 @@ Base AgustinLorenzo/openwrt `main_nss_wifi_julius` (pinned), kernel 7.3, NSS fir
 ## Notes
 
 - NSS firmware is a proprietary binary blob; caldata comes from the device's own ART partition
+
+## Known log messages (harmless, from upstream)
+
+These come from the upstream kernel, drivers, or services and do not affect function; this project does not patch them out:
+
+- `hostapd: rmdir[ctrl_interface=/var/run/hostapd]: Permission denied`: netifd creates the directory, unprivileged hostapd cannot remove it; WiFi is unaffected
+- `procd: Got unexpected signal 1`: SIGHUP reload, normal mechanism
+- USB phy `supply ... not found, using dummy regulator`: upstream DTS declares no supplies; USB works via dummy regulators
+- `gpio_button_hotplug: loading out-of-tree module taints kernel`, `nat46: module loaded`, `qca-ssdk ... INFO`: module load notices
+- `ath11k: htt event 48 not handled`: unhandled driver event notice
+- `overlayfs: null uuid detected`, `check access for rdinit=/init failed`: normal squashfs/initramfs boot
+- `odhcpd: no public prefix on lan ... ra_lifetime to 0`: correct behavior when the carrier delegates no IPv6 prefix (CGNAT)
