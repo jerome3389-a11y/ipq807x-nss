@@ -4,7 +4,7 @@
 #
 # What it does, and only this:
 #   2. Fetch Argon theme + argon-config (latest master, like the
-#      CR880x project; recorded in third-party-sources.txt).
+#      CR880X project; recorded in third-party-sources.txt).
 #   4. Proxy core latest release : the
 #      packages feed lags, so resolve the latest release on every
 #      build and rewrite the feed package's PKG_VERSION + PKG_HASH
@@ -107,11 +107,11 @@ replace_checked() {
     fi
 }
 
-# --- 2. Argon theme + config (latest master, CR880x convention) ---
+# --- 2. Argon theme + config (latest master, CR880X convention) ---
 # Not in the base feeds; cloned into package/ (NOT feeds/luci/):
 # the build system picks up package/ automatically, while a manual
 # clone into feeds/ warns "No feed for package" and the symbols get
-# dropped by defconfig (this failed CR880x run #2). Recorded
+# dropped by defconfig (this failed CR880X run #2). Recorded
 # in third-party-sources.txt by the
 # workflow step that calls this script.
 rm -rf package/luci-theme-argon package/luci-app-argon-config
