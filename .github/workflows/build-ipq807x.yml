@@ -714,8 +714,8 @@ jobs:
               b="$(basename "$f")"
               case "$b" in
                 AX3600-*-initramfs-factory.ubi) echo "- AX3600 (Xiaomi AX3600, untested) first install initramfs: $b" ;;
-                AX3600-*factory.ubi) echo "- AX3600 (Xiaomi AX3600, untested) factory image: $b" ;;
-                AX3600-*sysupgrade.bin) echo "- AX3600 (Xiaomi AX3600, untested) upgrade: $b" ;;
+                ZWRT-*-AX3600-*-factory.ubi) echo "- AX3600 (Xiaomi AX3600, untested) factory image: $b" ;;
+                ZWRT-*-AX3600-*-sysupgrade.bin) echo "- AX3600 (Xiaomi AX3600, untested) upgrade: $b" ;;
                 *) echo "- $b" ;;
               esac
             done
