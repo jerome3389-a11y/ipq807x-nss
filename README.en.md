@@ -4,7 +4,7 @@ OpenWrt firmware for the Xiaomi/小米 AX3600 with Qualcomm NSS hardware acceler
 
 [简体中文](README.md) · English
 
-Overview, features, download: [zwrt.us.ci](https://zwrt.us.ci) · [Releases](https://github.com/jerome3389-a11y/ipq807x-nss/releases) · 总下载量 ![downloads](https://img.shields.io/github/downloads/jerome3389-a11y/ipq807x-nss/total)
+Overview, features, download: [zwrt.us.ci](https://zwrt.us.ci) · [Releases](https://github.com/jerome3389-a11y/ipq807x-nss/releases) ![downloads](https://img.shields.io/github/downloads/jerome3389-a11y/ipq807x-nss/total)
 
 > Status: project scaffold, not yet verified on hardware.
 >
