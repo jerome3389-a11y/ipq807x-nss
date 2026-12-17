@@ -71,7 +71,7 @@ const mapdata = { actions: {}, config: {}, update: {} };
 
 
 var ZWRT_ZH = {"Stable": "正式版", "Beta": "测试版", "unknown": "未知", "Press Check for updates.": "点击检查更新。", "Checking for updates...": "正在检查更新...", "No release found.": "未找到发布版。", "A new version is available.": "有新版本可用。", "No matching image for this device.": "没有适合本设备的镜像。", "Release notes": "发布说明", "Check for updates first.": "请先检查更新。", "Firmware Update": "固件更新", "Download and flash %s? The device will reboot.": "下载并刷入 %s？设备将重启。", "Cancel": "取消", "Downloading...": "正在下载...", "Flashing, do not power off...": "正在刷机，请勿断电...", "Update failed.": "更新失败。", "Download failed.": "下载失败。", "Mirror": "中转", "Direct": "直连", "Custom": "自定义", "Update now": "立即更新", "Check the ZWRT release channel for a newer firmware and flash it in place. Settings are kept.": "检查 ZWRT 发布通道的新固件并直接刷入，保留设置。", "Channel": "通道", "Current version": "当前版本", "Latest version": "最新版本", "Check for updates": "检查更新", "Update check failed.": "检查更新失败。"};
-function T(s) { return (L.env && ((L.env && L.env.lang) || document.documentElement.lang || '').indexOf('zh') == 0 && ZWRT_ZH[s]) ? ZWRT_ZH[s] : _(s); }
+function T(s) { return (((L.env && L.env.lang) || document.documentElement.lang || '').indexOf('zh') == 0 && ZWRT_ZH[s]) ? ZWRT_ZH[s] : _(s); }
 function zwrtUpdateTab() {
 	var channel = E('select', { 'class': 'cbi-input-select' }, [
 		E('option', { 'value': 'stable', 'selected': 'selected' }, [ T('Stable') ]),
@@ -83,7 +83,8 @@ function zwrtUpdateTab() {
 		E('option', { 'value': 'https://ghfast.top/' }, [ 'ghfast.top' ]),
 		E('option', { 'value': 'custom' }, [ T('Custom') ])
 	]);
-	var proxyCustom = E('input', { 'class': 'cbi-input-text', 'placeholder': 'https://example.com/' });
+	var proxyCustom = E('input', { 'class': 'cbi-input-text', 'placeholder': 'https://example.com/', 'style': 'display:none' });
+	proxySel.addEventListener('change', function() { proxyCustom.style.display = proxySel.value == 'custom' ? '' : 'none'; });
 	var currentEl = E('span', [ T('unknown') ]);
 	var latestEl = E('span', [ '—' ]);
 	var status = E('div', { 'class': 'alert-message' }, [ T('Press Check for updates.') ]);
@@ -125,7 +126,7 @@ function zwrtUpdateTab() {
 				var curTag = current ? current.replace(/-(RE-SS-01|RE-CS-02|M79A|M81|AX3600)-/, '-') : null;
 				var same = curTag && curTag == rel.tag_name;
 				if (same) asset = null;
-				status.textContent = same ? ((L.env && ((L.env && L.env.lang) || document.documentElement.lang || '').indexOf('zh') == 0) ? '当前已经是最新版' : 'Already up to date')
+				status.textContent = same ? ((((L.env && L.env.lang) || document.documentElement.lang || '').indexOf('zh') == 0) ? '当前已经是最新版' : 'Already up to date')
 					: asset ? T('A new version is available.') + ' ' + asset.name
 					: T('No matching image for this device.');
 				if (rel.body)
@@ -147,11 +148,23 @@ function zwrtUpdateTab() {
 				E('button', { 'class': 'btn cbi-button-action important', 'click': function() {
 					ui.hideModal();
 					status.textContent = T('Downloading...');
-					fs.exec('/usr/bin/wget', [ '-O', '/tmp/firmware.bin', (proxySel.value == 'custom' ? proxyCustom.value : proxySel.value) + asset.browser_download_url ])
+					fs.exec('/usr/sbin/zwrt-update', [ (proxySel.value == 'custom' ? proxyCustom.value : proxySel.value) + asset.browser_download_url, (asset.digest || '').replace('sha256:', '') ])
 					.then(function(res) {
 						if (res.code != 0) { status.textContent = T('Download failed.') + ' code ' + res.code + ' ' + (res.stderr || ''); return; }
-						status.textContent = T('Flashing, do not power off...');
-						return fs.exec('/sbin/sysupgrade', [ '-v', '/tmp/firmware.bin' ]);
+						var tries = 0;
+						var timer = setInterval(function() {
+							fs.read('/tmp/zwrt-update.status').then(function(st) {
+								st = (st || '').trim();
+								if (st == 'downloaded') {
+									clearInterval(timer);
+									status.textContent = T('Flashing, do not power off...');
+									fs.exec('/sbin/sysupgrade', [ '--test', '/tmp/firmware.bin' ]).then(function(rt) { if (rt.code != 0) { status.textContent = T('Update failed.') + ' test ' + rt.code; return; } return fs.exec('/sbin/sysupgrade', [ '-v', '/tmp/firmware.bin' ]); }).then(function(r2) { if (r2.code != 0) status.textContent = T('Update failed.') + ' code ' + r2.code + ' ' + (r2.stderr || ''); });
+								} else if (st.indexOf('failed') == 0 || ++tries > 120) {
+									clearInterval(timer);
+									status.textContent = T('Download failed.') + ' ' + st;
+								}
+							}).catch(function() { if (++tries > 120) { clearInterval(timer); status.textContent = T('Download failed.'); } });
+						}, 3000);
 					}).catch(function(e) { status.textContent = T('Update failed.') + ' ' + (e.message || e); });
 				} }, [ T('Update now') ])
 			])
