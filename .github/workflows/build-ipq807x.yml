@@ -168,7 +168,7 @@ jobs:
           path: openwrt/staging_dir
           key: ipq807x-${{ env.DEVICE }}-staging-${{ env.FIRMWARE }}-${{ hashFiles('feeds.conf', 'configs/*.config') }}
           restore-keys: |
-            ipq807x-${{ env.DEVICE }}-staging-
+            ipq807x-${{ env.DEVICE }}-staging-${{ env.FIRMWARE }}-
 
       - name: Restore dl cache
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
@@ -176,7 +176,7 @@ jobs:
           path: openwrt/dl
           key: ipq807x-${{ env.DEVICE }}-dl-${{ env.FIRMWARE }}-${{ hashFiles('feeds.conf', 'configs/*.config') }}
           restore-keys: |
-            ipq807x-${{ env.DEVICE }}-dl-
+            ipq807x-${{ env.DEVICE }}-dl-${{ env.FIRMWARE }}-
 
       # Feed/defconfig warnings are audited per build from the job
       # log (every entry understood, not just success/failure).
