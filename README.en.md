@@ -56,6 +56,5 @@ Produced upstream and not patched by this project. Severity: none = log noise on
 | `overlayfs: null uuid detected`, `check access for rdinit=/init failed`: normal squashfs/initramfs boot | none | log only |
 | NSS firmware 12.5 has no Mesh/WDS hardware offload (only 11.4 does) | low | Mesh/WDS uses software forwarding |
 | First install requires U-Boot first, then the factory image; stock web UI cannot flash third-party firmware | low | install flow |
-| Not device-verified | medium | all function |
 | No USB port: no storage/aria2/printer sharing | low | plugin set |
 | Stock U-Boot kept; first install needs downgrade to 1.0.17 for SSH, then ubiformat initramfs | low | install flow |
