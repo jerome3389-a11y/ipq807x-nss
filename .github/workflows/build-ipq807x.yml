@@ -12,6 +12,14 @@ name: Build ZWRT IPQ807x NSS
 on:
   workflow_dispatch:
     inputs:
+      channel:
+        description: "stable or beta prerelease"
+        required: true
+        default: "stable"
+        type: choice
+        options:
+          - stable
+          - beta
       firmware:
         description: "NSS firmware version (12.5 is the default; 11.4 is the fallback with mesh support)"
         required: true
@@ -401,7 +409,7 @@ jobs:
             KVER=$(grep -oE 'KERNEL_(TESTING_)?PATCHVER:=[0-9.]+' target/linux/qualcommax/Makefile | tail -1 | cut -d= -f2)
             HW="AX3600"
             BVER="ZWRT-${KVER}-${HW}-${{ github.run_number }}"
-            if [ "${{ github.ref }}" != "refs/heads/main" ]; then BVER="${BVER}-beta"; fi
+            if [ "${{ inputs.channel }}" = "beta" ]; then BVER="${BVER}-beta"; fi
             echo "$BVER" > files/etc/zwrt-version
             echo "=== BAKED VERSION: $BVER ==="
             chmod +x files/etc/uci-defaults/* 2>/dev/null || true
@@ -507,7 +515,7 @@ jobs:
           [ -n "$KERNEL" ] || KERNEL="$(grep -E '^KERNEL_PATCHVER:=' openwrt/target/linux/qualcommax/Makefile | head -1 | cut -d= -f2 | tr -d ' ' || true)"
           [ -n "$KERNEL" ] || { echo "ERROR: cannot read kernel version" >&2; exit 1; }
           VERSION="ZWRT-${KERNEL}-${{ github.run_number }}"
-          if [ "$BRANCH" != "refs/heads/main" ]; then VERSION="${VERSION}-beta"; fi
+          if [ "${{ inputs.channel }}" = "beta" ]; then VERSION="${VERSION}-beta"; fi
           FACTORY_UBI="$(ls artifacts/*-squashfs-factory.ubi)"
           mv "$FACTORY_UBI" "artifacts/ZWRT-${KERNEL}-${HW}-${{ github.run_number }}${VERSION##*${{ github.run_number }}}-factory.ubi"
           SYSUPGRADE_BIN="$(ls artifacts/*sysupgrade.bin)"
@@ -691,7 +699,7 @@ jobs:
           done
           echo "$VERSION" | grep -Eq '^ZWRT-[0-9]+\.[0-9]+-[0-9]+(-beta)?$' || { echo "::error::version does not look like kernel-NSS-run: $VERSION" >&2; exit 1; }
           KERNEL="$(echo "$VERSION" | cut -d- -f2)"
-          if [ "$BRANCH" = "refs/heads/main" ]; then
+          if [ "${{ inputs.channel }}" != "beta" ]; then
             IS_BETA="false"
             RELEASE_NAME="ZWRT IPQ807x NSS FW $FIRMWARE - Kernel $KERNEL (Build #${{ github.run_number }})"
             BETA_NOTE=""
