@@ -49,6 +49,7 @@ Xiaomi/小米 AX3600 的 OpenWrt 固件，Qualcomm NSS 硬件加速。
 
 | 已知问题 | 严重程度 | 影响范围 |
 |---|---|---|
+| `block: unable to load configuration (fstab: Entry not found)` | 无 | 日志 |
 | `hostapd: rmdir[ctrl_interface=/var/run/hostapd]: Permission denied`，netifd 建目录、hostapd 降权后删不掉 | 无 | 日志；WiFi 不受影响 |
 | `procd: Got unexpected signal 1`，SIGHUP 重载信号 | 无 | 日志 |
 | `gpio_button_hotplug: loading out-of-tree module taints kernel`、`nat46: module loaded`、`qca-ssdk ... INFO`，模块加载信息 | 无 | 日志 |
