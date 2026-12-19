@@ -78,10 +78,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           # Fail in seconds, before apt/clone/feeds: every file the
-          # workflow references must exist on this branch, main/test
-          # file lists must match (allowlist in the script), overlay
+          # workflow references must exist on this branch, overlay
           # scripts must be executable in git, shell/JS/YAML must parse.
-          git fetch --quiet origin main test
+          git fetch --quiet origin main
           python3 scripts/check.py repo
 
       - name: Set up environment
