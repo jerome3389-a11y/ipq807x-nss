@@ -201,6 +201,52 @@ def cmd_repo(argv):
             sn.append("no config selects sing-box (singbox-naive gate empty)")
     report("singbox-naive", sn)
 
+    # Hard gate (2026-12-24): sing-box unused build tags off
+    # (tailscale/cloudflared/openvpn/openconnect/acme/usbip/dhcp).
+    # This feed gates full tags on SINGBOX_WITH_* symbols (only
+    # tailscale defaults y); configs pin all seven explicitly off
+    # and diy.sh section 9 fails if a removed tag ever becomes
+    # hardcoded. Comment mentions in diy.sh do not count.
+    st = []
+    REMOVED = ("TAILSCALE", "CLOUDFLARED", "OPENVPN", "OPENCONNECT",
+               "ACME", "USBIP", "DHCP")
+    if not os.path.exists("scripts/diy.sh"):
+        st.append("scripts/diy.sh missing (singbox-tags gate cannot pass empty)")
+    else:
+        code = "\n".join(l.split("#", 1)[0]
+                          for l in open("scripts/diy.sh", errors="ignore"))
+        for need, why in (
+            ("with_tailscale with_cloudflared with_openvpn with_openconnect with_acme with_usbip with_dhcp",
+             "removed-tag guard list"),
+            ("$(if $(CONFIG_SINGBOX_WITH_", "config-conditional assertion"),
+        ):
+            if need not in code:
+                st.append(f"scripts/diy.sh lacks {why} "
+                          f"(hardcoded unused sing-box tag ships silently)")
+        if "with_tailscale" in code and "DIY OK" in code and \
+                code.index("with_tailscale") > code.index("DIY OK"):
+            st.append("scripts/diy.sh tag guard runs after DIY OK "
+                      "(not on the execution path)")
+    if not os.path.isdir("configs"):
+        st.append("configs/ missing (singbox-tags gate cannot pass empty)")
+    else:
+        checked = 0
+        for f in sorted(os.listdir("configs")):
+            if not f.endswith(".config"): continue
+            text = open(os.path.join("configs", f)).read()
+            if "CONFIG_PACKAGE_sing-box=y" not in text and "CONFIG_PACKAGE_sing-box-tiny=y" not in text: continue
+            checked += 1
+            for sym in REMOVED:
+                if f"# CONFIG_SINGBOX_WITH_{sym} is not set" not in text:
+                    st.append(f"configs/{f}: SINGBOX_WITH_{sym} not pinned off "
+                              f"(upstream default flip ships the tag)")
+                if re.search(rf"^CONFIG_SINGBOX_WITH_{sym}=", text, re.M):
+                    st.append(f"configs/{f}: SINGBOX_WITH_{sym} set on "
+                              f"(removed sing-box tag back on)")
+        if not checked:
+            st.append("no config selects sing-box (singbox-tags gate empty)")
+    report("singbox-tags", st)
+
     # Hard gate (2026-12-22): IPv6 PD preset must stay complete in
     # zwrt-boot, wan and lan sides. The 6018 base defaults do not
     # delegate (dhcp.lan.dhcpv6 deleted, ra_flags=none); deleting
