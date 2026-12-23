@@ -156,6 +156,51 @@ def cmd_repo(argv):
                     ms.append(f"{src} package clone not --branch master: {code.strip()[:100]}")
     report("master-sources", ms)
 
+    # Hard gate (2026-12-24): sing-box naive outbound stays off,
+    # no libcronet. This project's packages feed (AgustinLorenzo,
+    # same sing-box Makefile as openwrt/packages master) has no
+    # naive at all; immortalwrt packages master forces it on via
+    # def_bool y (+7.9MB libcronet on ipq60xx build 42). diy.sh
+    # section 8 fails the build on a forced-on naive (def_bool y
+    # stanza, unconditional tag/dependency) while allowing a
+    # default-off upstream option. Configs must not select
+    # libcronet or a naive symbol. Comment mentions do not count;
+    # the guard must run before DIY OK.
+    sn = []
+    if not os.path.exists("scripts/diy.sh"):
+        sn.append("scripts/diy.sh missing (singbox-naive gate cannot pass empty)")
+    else:
+        code = "\n".join(l.split("#", 1)[0]
+                          for l in open("scripts/diy.sh", errors="ignore"))
+        for need, why in (
+            ("with_naive_outbound", "unconditional naive tag guard"),
+            ("libcronet", "unconditional libcronet guard"),
+            ("def_bool y", "forced-on def_bool y guard"),
+        ):
+            if need not in code:
+                sn.append(f"scripts/diy.sh lacks {why} "
+                          f"(forced naive/libcronet ships silently)")
+        if "with_naive_outbound" in code and "DIY OK" in code and \
+                code.index("with_naive_outbound") > code.index("DIY OK"):
+            sn.append("scripts/diy.sh naive guard runs after DIY OK "
+                      "(not on the execution path)")
+    if not os.path.isdir("configs"):
+        sn.append("configs/ missing (singbox-naive gate cannot pass empty)")
+    else:
+        checked = 0
+        for f in sorted(os.listdir("configs")):
+            if not f.endswith(".config"): continue
+            text = open(os.path.join("configs", f)).read()
+            if "CONFIG_PACKAGE_sing-box=y" not in text and "CONFIG_PACKAGE_sing-box-tiny=y" not in text: continue
+            checked += 1
+            if re.search(r"^CONFIG_PACKAGE_libcronet=y", text, re.M):
+                sn.append(f"configs/{f}: libcronet selected")
+            if re.search(r"^CONFIG_[A-Z_]*NAIVE[A-Z_]*=y", text, re.M):
+                sn.append(f"configs/{f}: naive outbound selected")
+        if not checked:
+            sn.append("no config selects sing-box (singbox-naive gate empty)")
+    report("singbox-naive", sn)
+
     # Hard gate (2026-12-22): IPv6 PD preset must stay complete in
     # zwrt-boot, wan and lan sides. The 6018 base defaults do not
     # delegate (dhcp.lan.dhcpv6 deleted, ra_flags=none); deleting
