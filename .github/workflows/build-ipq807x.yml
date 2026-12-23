@@ -39,6 +39,12 @@ on:
         default: "1bb077f0f136ac8cb5166b15c60c6795538a0a85"
         type: string
 
+      trial:
+        description: "Trial build: representative device only, no release. Cross-generation changes (feed/base) trial first; formal build only after trial success"
+        required: false
+        default: false
+        type: boolean
+
   workflow_call:
     inputs:
       channel:
@@ -57,6 +63,11 @@ on:
         required: false
         default: "1bb077f0f136ac8cb5166b15c60c6795538a0a85"
         type: string
+
+      trial:
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -446,6 +457,9 @@ jobs:
       - name: Patch check (before compiling)
         run: python3 scripts/check.py patches openwrt
 
+      - name: Dependency closure check (before compiling)
+        run: python3 scripts/check.py dep-closure openwrt
+
       - name: Download sources
         run: |
           set -Eeuo pipefail
@@ -624,8 +638,12 @@ jobs:
       - name: Diagnose failure
         if: failure()
         run: |
-          set -Eeuo pipefail
-          cd openwrt
+          set +e
+          if [ ! -d openwrt ]; then
+            echo "Diagnose unavailable: openwrt dir missing (failure before clone)"
+            exit 0
+          fi
+          cd openwrt || exit 0
           echo "=== .config (relevant lines) ===" || true
           grep -E 'CONFIG_(TARGET_qualcommax|PACKAGE_(kmod-nss|nss-firmware|ath11k|ath10k|wpad)|NSS_|ATH11K|DRIVER_11)' .config 2>/dev/null | sort || true
           echo "=== Last 200 build log lines ===" || true
@@ -642,7 +660,7 @@ jobs:
     needs: [build]
     # Run when at least one device built; a single-device run
     # still gets a release with that device's files.
-    if: always() && needs.build.result == 'success'
+    if: always() && needs.build.result == 'success' && !inputs.trial
     runs-on: ubuntu-24.04
     # Serialize release creation: two runs must never publish at the
     # same time (the changelog reads the latest release tag).
