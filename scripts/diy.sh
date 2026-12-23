@@ -124,7 +124,7 @@ fetch_source https://github.com/jerrykuku/luci-app-argon-config package/luci-app
 # just those two application dirs into package/ and fix their
 # ../../luci.mk include for the package/ location.
 rm -rf /tmp/immortalwrt-luci package/luci-app-homeproxy package/luci-app-arpbind
-git clone --depth 1 --filter=blob:none --sparse https://github.com/immortalwrt/luci.git /tmp/immortalwrt-luci
+git clone --depth 1 --branch master --filter=blob:none --sparse https://github.com/immortalwrt/luci.git /tmp/immortalwrt-luci
 git -C /tmp/immortalwrt-luci sparse-checkout set applications/luci-app-homeproxy applications/luci-app-arpbind
 cp -a /tmp/immortalwrt-luci/applications/luci-app-homeproxy package/luci-app-homeproxy
 cp -a /tmp/immortalwrt-luci/applications/luci-app-arpbind package/luci-app-arpbind
