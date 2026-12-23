@@ -117,6 +117,16 @@ replace_checked() {
 rm -rf package/luci-theme-argon package/luci-app-argon-config
 fetch_source https://github.com/jerrykuku/luci-theme-argon package/luci-theme-argon Makefile master ARGON_THEME_COMMIT
 fetch_source https://github.com/jerrykuku/luci-app-argon-config package/luci-app-argon-config Makefile master ARGON_CONFIG_COMMIT
+# Slim (2026-12-24): argon LUCI_DEPENDS hard-pulls +wget-ssl (sole
+# OpenSSL consumer on 50xx; ~2.15MiB compressed with libopenssl3).
+# uclient-fetch is already an argon dep and provides the wget
+# alternative the online-update script calls (60xx runs that way).
+# Strip the token fail-loud: absent/ambiguous upstream shape fails.
+grep -q 'LUCI_DEPENDS.*+wget-ssl' package/luci-theme-argon/Makefile || { echo "::error::argon Makefile LUCI_DEPENDS has no +wget-ssl to strip (upstream shape changed)"; exit 1; }
+sed -i 's/ +wget-ssl//' package/luci-theme-argon/Makefile
+grep -q 'LUCI_DEPENDS.*wget-ssl' package/luci-theme-argon/Makefile && { echo "::error::argon Makefile still depends on wget-ssl after strip"; exit 1; }
+grep -q 'LUCI_DEPENDS.*+uclient-fetch' package/luci-theme-argon/Makefile || { echo "::error::argon Makefile lost +uclient-fetch (HTTPS fetcher)"; exit 1; }
+echo "=== argon wget-ssl dependency stripped (uclient-fetch fetcher) ==="
 
 # --- 3. homeproxy + arpbind (ImmortalWrt luci feed only) ---
 # Neither package exists in the AgustinLorenzo/openwrt luci feed
