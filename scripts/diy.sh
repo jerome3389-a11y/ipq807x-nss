@@ -273,4 +273,25 @@ if grep -F 'libcronet' "$SINGBOX_MAKEFILE" | grep -qvE 'NAIVE[A-Z_]*:libcronet';
 fi
 printf 'sing-box naive outbound off, no libcronet in %s\n' "$SINGBOX_MAKEFILE"
 
+# --- 9. sing-box unused build tags stay off (2026-12-24) ---
+# roy does not want tailscale/cloudflared/openvpn/openconnect/acme/
+# usbip/dhcp in sing-box. This feed gates every full-variant tag on
+# a SINGBOX_WITH_* config symbol (only tailscale defaults y), and
+# configs/xiaomi_ax3600.config pins all seven off explicitly. That
+# pin only works while upstream keeps the tags conditional: if a
+# removed tag ever becomes a hardcoded GO_PKG_TAGS line, fail here
+# instead of silently shipping it. Retained tags (quic/utls/gvisor/
+# clash_api/wireguard) must stay conditional-or-default-y symbols.
+for tag in with_tailscale with_cloudflared with_openvpn with_openconnect with_acme with_usbip with_dhcp; do
+    if grep -F "$tag" "$SINGBOX_MAKEFILE" | grep -qvF '$(if $(CONFIG_SINGBOX_WITH_'; then
+        printf 'sing-box removed tag %s is not config-conditional in %s\n' "$tag" "$SINGBOX_MAKEFILE" >&2
+        exit 1
+    fi
+    if ! grep -Fq ",${tag})" "$SINGBOX_MAKEFILE"; then
+        printf 'sing-box removed tag %s conditional missing in %s; layout changed\n' "$tag" "$SINGBOX_MAKEFILE" >&2
+        exit 1
+    fi
+done
+printf 'sing-box unused tags config-conditional and pinned off in %s\n' "$SINGBOX_MAKEFILE"
+
 echo "=== DIY OK ==="
