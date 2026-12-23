@@ -249,4 +249,28 @@ ensure_rc_command 'mount -o remount,noatime,nodiratime /'
 # GCC version pins, CPU voltage tweaks, MULTI_PROFILE (one config
 # per device + matrix covers it).
 
+# --- 8. sing-box naive outbound must stay off (2026-12-24) ---
+# This project's packages feed (AgustinLorenzo, same sing-box
+# Makefile as openwrt/packages master) has no naive outbound and no
+# libcronet at all, unlike immortalwrt packages master where the
+# full variant forces naive on via def_bool y (+7.9MB uncompressed
+# libcronet on ipq60xx build 42). roy does not want the naive
+# protocol. A default-off naive option appearing upstream is fine;
+# a forced-on one (def_bool y stanza, unconditional
+# with_naive_outbound tag, unconditional libcronet dependency)
+# fails the build here instead of silently shipping libcronet.
+if awk '/config [A-Z_]*NAIVE[A-Z_]*/{f=1; next} f && /def_bool y|default y/{found=1} f && /^$/{f=0} END{exit !found}' "$SINGBOX_MAKEFILE"; then
+    printf 'sing-box naive symbol forced on (def_bool/default y) in %s\n' "$SINGBOX_MAKEFILE" >&2
+    exit 1
+fi
+if grep -F 'with_naive_outbound' "$SINGBOX_MAKEFILE" | grep -qvF '$(if $(CONFIG_'; then
+    printf 'sing-box with_naive_outbound tag is unconditional in %s\n' "$SINGBOX_MAKEFILE" >&2
+    exit 1
+fi
+if grep -F 'libcronet' "$SINGBOX_MAKEFILE" | grep -qvE 'NAIVE[A-Z_]*:libcronet'; then
+    printf 'sing-box libcronet dependency is unconditional in %s\n' "$SINGBOX_MAKEFILE" >&2
+    exit 1
+fi
+printf 'sing-box naive outbound off, no libcronet in %s\n' "$SINGBOX_MAKEFILE"
+
 echo "=== DIY OK ==="
