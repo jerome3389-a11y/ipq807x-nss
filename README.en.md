@@ -19,7 +19,7 @@ OpenWrt firmware for the Xiaomi/小米 AX3600 with Qualcomm NSS hardware acceler
 
 ## Flashing
 
-Stock U-Boot is kept. First install: downgrade stock firmware to 1.0.17 for SSH, ubiformat the initramfs image, then sysupgrade to the release firmware. Upgrades use `sysupgrade.bin` in LuCI. Recovery is the stock U-Boot TFTP.
+Stock U-Boot is kept. First install: downgrade stock firmware to 1.0.17 for SSH, ubiformat the initramfs image, then sysupgrade to the release firmware. Upgrades use Firmware Update in the LuCI Flash page (one-click download and flash, settings kept). Recovery is the stock U-Boot TFTP.
 
 ## Default credentials
 
@@ -33,10 +33,11 @@ Public defaults — change them right after flashing.
 
 ## Building
 
-Base AgustinLorenzo/openwrt `main_nss_wifi_julius` (pinned), kernel 7.3, NSS firmware 12.5. Manual dispatch, or automatic beta builds when upstream moves (checked Mondays); `main` publishes stable, `test` publishes beta.
+Base AgustinLorenzo/openwrt `main_nss_wifi_julius` (pinned), kernel 7.3, NSS firmware 12.5. Single branch `main`; the `channel` input selects stable or beta. Manual dispatch builds stable; upstream moves trigger automatic beta builds (checked Mondays).
 
 | Input | Options | Default |
 |---|---|---|
+| `channel` | `stable` / `beta` | `stable` |
 | `firmware` | `12.5` / `11.4` | `12.5` |
 
 ## Notes
@@ -49,10 +50,7 @@ Produced upstream and not patched by this project. Severity: none = log noise on
 
 | Known issue | Severity | Scope |
 |---|---|---|
-| Online update check works, online upgrade XHR timeout (background-script fix pushed, not device-verified) | medium | online upgrade |
 | Old devices WiFi disconnect `excessive missing ACKs`, new devices fine. Tried, ineffective: multicast-to-unicast off, 802.11k/v off, channel change, uplink OFDMA/MU-MIMO disable patch and TQM firmware-drop patch (both tested ineffective on IPQ6018, removed); interference and weak signal excluded; `disassoc_low_ack 0` only changes the log. Suspected ath11k driver / closed radio firmware compatibility, unfixable | low | old device WiFi |
-| `block: unable to load configuration (fstab: Entry not found)` | 无 | 日志 |
-| Online update check works, online upgrade XHR timeout (background-script fix pushed, not device-verified) | medium | online upgrade |
 | `block: unable to load configuration (fstab: Entry not found)` | none | log |
 | `hostapd: rmdir[ctrl_interface=/var/run/hostapd]: Permission denied`: netifd creates the directory, unprivileged hostapd cannot remove it | none | log only; WiFi unaffected |
 | `procd: Got unexpected signal 1`: SIGHUP reload | none | log only |
@@ -60,6 +58,5 @@ Produced upstream and not patched by this project. Severity: none = log noise on
 | `ath11k: htt event 48 not handled`: unhandled driver event notice | none | log only |
 | `overlayfs: null uuid detected`, `check access for rdinit=/init failed`: normal squashfs/initramfs boot | none | log only |
 | NSS firmware 12.5 has no Mesh/WDS hardware offload (only 11.4 does) | low | Mesh/WDS uses software forwarding |
-| First install requires U-Boot first, then the factory image; stock web UI cannot flash third-party firmware | low | install flow |
 | No USB port: no storage/aria2/printer sharing | low | plugin set |
 | Stock U-Boot kept; first install needs downgrade to 1.0.17 for SSH, then ubiformat initramfs | low | install flow |
