@@ -671,6 +671,22 @@ def cmd_artifact(argv):
                      b"with_openconnect", b"with_acme", b"with_usbip",
                      b"with_dhcp", b"with_naive_outbound"):
             check(f"result:sing-box-no-{_tag.decode()}", _tag not in _b)
+
+    # Login-shell result gate (2026-12-24): profile/banner must
+    # ship with install placeholders replaced and the exact PATH;
+    # missing file = FAIL, never pass. (60xx shipped literal
+    # %PATH% via an overlay; same result asserted here.)
+    for rel in ("etc/profile", "etc/banner"):
+        check(f"result:present:{rel}", bool(root) and os.path.exists(rf(rel)))
+    if root and os.path.exists(rf("etc/profile")):
+        t = open(rf("etc/profile"), errors="ignore").read()
+        check("result:profile-path",
+              "%PATH%" not in t
+              and 'export PATH="/usr/sbin:/usr/bin:/sbin:/bin"' in t)
+    if root and os.path.exists(rf("etc/banner")):
+        t = open(rf("etc/banner"), errors="ignore").read()
+        check("result:banner-no-placeholder",
+              "W I R E L E S S" in t and not re.search(r"%[DVC]\b", t))
     for rel in ["etc/init.d/zwrt-boot", "etc/sysctl.conf"]:
         p = rf(rel)
         check(f"rootfs:{rel}", os.path.exists(p))
