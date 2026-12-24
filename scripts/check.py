@@ -645,6 +645,12 @@ def cmd_artifact(argv):
             manifest.add(line.split(" - ")[0].strip())
     check("manifest-nonempty", len(manifest) > 50, f"{len(manifest)} packages")
     _banned = {'kmod-usb-common', 'kmod-usb-core', 'kmod-ath10k-smallbuffers', 'kmod-usb3', 'ath10k-firmware-qca9887', 'kmod-usb-xhci-hcd', 'e2fsprogs', 'ath10k-board-qca9887', 'kmod-fs-ext4', 'kmod-usb-dwc3', 'kmod-usb-roles', 'ca-certificates', 'wget-ssl', 'kmod-usb-dwc3-qcom'}
+    # Result gates (2026-12-24, guard class C): assert the shipped
+    # result, not upstream Makefile shape. Empty/missing = FAIL.
+    check("result:uclient-fetch-in-manifest", "uclient-fetch" in manifest)
+    check("result:wget-ssl-absent", "wget-ssl" not in manifest)
+    check("result:libcronet-absent", "libcronet" not in manifest)
+    check("result:sing-box-in-manifest", "sing-box" in manifest)
     check("slim-banned-absent", not (_banned & manifest), "present: " + ",".join(sorted(_banned & manifest)))
     # selected packages present in manifest (skip virtual/config-only)
     cfg = open(f"{ow}/.config", errors="ignore").read() if os.path.exists(f"{ow}/.config") else ""
@@ -657,6 +663,14 @@ def cmd_artifact(argv):
     check("rootfs-exists", bool(roots))
     root = roots[0] if roots else ""
     def rf(p): return os.path.join(root, p) if root else ""
+    _sb = rf("usr/bin/sing-box")
+    check("result:sing-box-binary-exists", bool(root) and os.path.exists(_sb))
+    if root and os.path.exists(_sb):
+        _b = open(_sb, "rb").read()
+        for _tag in (b"with_tailscale", b"with_cloudflared", b"with_openvpn",
+                     b"with_openconnect", b"with_acme", b"with_usbip",
+                     b"with_dhcp", b"with_naive_outbound"):
+            check(f"result:sing-box-no-{_tag.decode()}", _tag not in _b)
     for rel in ["etc/init.d/zwrt-boot", "etc/sysctl.conf"]:
         p = rf(rel)
         check(f"rootfs:{rel}", os.path.exists(p))
