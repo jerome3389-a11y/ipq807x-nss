@@ -83,11 +83,19 @@ fetch_source() {
     printf '%s=%s\n' "$env_name" "$actual_commit" >> "$GITHUB_ENV"
 }
 
+# replace_checked file before after expression [allow-before]
+# Mixed state (before and after both present) must not pass: after
+# the sed, before must be gone, or a second unconverted occurrence
+# ships silently. Sole exception class: before is a generic pattern
+# that also matches the after text (q6_region reg value); those
+# call sites pass allow-before explicitly. Audited 2026-12-24:
+# every other call site's before does not match its after text.
 replace_checked() {
     local file="$1"
     local before="$2"
     local after="$3"
     local expression="$4"
+    local allow_before="${5:-}"
 
     if [ ! -f "$file" ]; then
         printf 'Required file not found: %s\n' "$file" >&2
@@ -103,6 +111,11 @@ replace_checked() {
 
     if ! grep -Eq -- "$after" "$file"; then
         printf 'Replacement did not take effect in %s: %s\n' "$file" "$after" >&2
+        return 1
+    fi
+
+    if [ "$allow_before" != "allow-before" ] && grep -Eq -- "$before" "$file"; then
+        printf 'Before text remains after replacement in %s: %s\n' "$file" "$before" >&2
         return 1
     fi
 }
