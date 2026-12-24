@@ -563,6 +563,21 @@ def cmd_repo(argv):
     report("flash-chain", fc)
     report("update-setsid", upd)
 
+    # Inline-sed result gate (2026-12-25 sweep): every workflow
+    # sed -i must be followed by an assertion on its result, so a
+    # silent no-op sed fails the build instead of shipping. The
+    # markers are the assertion error strings; deleting an
+    # assertion (or its sed) fails here. Mutation-tested.
+    ised = []
+    for _m in ['nss_ref injection failed', 'NSS firmware swap failed']:
+        if _m not in wf:
+            ised.append(f"workflow inline-sed result assertion missing: {_m}")
+    if wf.count("sed -i") > 3:
+        ised.append(f"workflow has {wf.count('sed -i')} inline sed -i, "
+                    f"only 3 inline sed gated; "
+                    f"add an assertion + marker for the new sed")
+    report("inline-sed-results", ised)
+
     failed = [n for n, p in results if p]
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
@@ -635,18 +650,21 @@ def _devpkg_main(config_path, targetinfo_path, device):
                 if m:
                     selected.add(m.group(1))
     except OSError:
-        print("(no .config for device-package check; skipping)")
-        return 0
+        # Empty/missing never passes (2026-12-25 sweep): a missing
+        # .config means the gate checked nothing.
+        print(f"::error::DEVICE-PACKAGE CHECK: .config missing/unreadable: {config_path}")
+        return 1
     try:
         with open(targetinfo_path) as f:
             text = f.read()
     except OSError:
-        print("(no targetinfo file; skipping device-package check)")
-        return 0
+        print(f"::error::DEVICE-PACKAGE CHECK: targetinfo missing/unreadable: {targetinfo_path}")
+        return 1
 
     dev_norm = norm(device)
     allowed = ALLOWLIST.get(device, set())
     missing = 0
+    matched = 0
     for block in re.split(r"\n\s*\n", text):
         name = None
         pkgs = None
@@ -660,12 +678,17 @@ def _devpkg_main(config_path, targetinfo_path, device):
                 name = val
             elif key == "Target-Profile-Packages":
                 pkgs = val.split()
-        if not name or not pkgs:
+        if not name:
             continue
         n = norm(name)
         # Enabled profile = its name matches this build's device.
         if not n or (n not in dev_norm and dev_norm not in n):
             continue
+        matched += 1
+        if not pkgs:
+            print(f"::error::DEVICE-PACKAGE CHECK: profile {name} "
+                  f"lists no packages (empty result)")
+            return 1
         for pkg in pkgs:
             if pkg.startswith("-"):
                 continue  # negative selection: package to remove
@@ -678,6 +701,10 @@ def _devpkg_main(config_path, targetinfo_path, device):
                 print(f"::error::DEVICE PACKAGE NOT SELECTED: {pkg} "
                       f"(profile {name})")
                 missing += 1
+    if not matched:
+        print(f"::error::DEVICE-PACKAGE CHECK: no profile in "
+              f"{targetinfo_path} matches device {device} (empty result)")
+        return 1
     if missing:
         print(f"device-package check: {missing} device package(s) "
               f"missing for {device}")
@@ -691,7 +718,7 @@ def _devpkg_main(config_path, targetinfo_path, device):
 def cmd_device_packages(argv):
     if len(argv) != 4:
         print("usage: check.py device-packages <config> <targetinfo> <device>")
-        return 0
+        return 2
     return _devpkg_main(argv[1], argv[2], argv[3])
 
 
@@ -847,9 +874,123 @@ def cmd_artifact(argv):
     return 1 if fails else 0
 
 
+def _sysupgrade_tar_errors(path):
+    """Deep-verify a sysupgrade tar (all three projects ship this
+    shape, measured on published images 2026-12-25): exactly one
+    sysupgrade-<board>/ dir holding CONTROL (BOARD=<board>),
+    kernel (FIT) and root (squashfs), all non-empty. Returns a
+    list of errors; empty = pass. Missing/unreadable = error,
+    never pass."""
+    errs = []
+    if not os.path.isfile(path):
+        return [f"sysupgrade image missing: {path}"]
+    if os.path.getsize(path) < 1024 * 1024:
+        errs.append(f"sysupgrade image too small (<1 MiB): {path}")
+    try:
+        tf = tarfile.open(path)
+        members = tf.getmembers()
+    except Exception as e:
+        return errs + [f"sysupgrade is not a readable tar: {path}: {e}"]
+    with tf:
+        files = {m.name.rstrip("/"): m for m in members if m.isfile()}
+        boards = sorted({n.split("/")[0] for n in files
+                         if n.startswith("sysupgrade-")})
+        if len(boards) != 1:
+            errs.append(f"sysupgrade tar board dirs {boards}, expected exactly one")
+            return errs
+        board_dir = boards[0]
+        board = board_dir[len("sysupgrade-"):]
+        for leaf, magic, label in (("kernel", bytes.fromhex("d00dfeed"), "FIT"),
+                                   ("root", b"hsqs", "squashfs")):
+            m = files.get(f"{board_dir}/{leaf}")
+            if m is None or m.size < 1024 * 1024:
+                errs.append(f"sysupgrade {leaf} missing/too small "
+                            f"({0 if m is None else m.size} bytes)")
+                continue
+            head = tf.extractfile(m).read(4)
+            if head != magic:
+                errs.append(f"sysupgrade {leaf} is not {label} "
+                            f"(magic {head.hex()})")
+        m = files.get(f"{board_dir}/CONTROL")
+        if m is None or m.size == 0:
+            errs.append("sysupgrade CONTROL missing/empty")
+        else:
+            body = tf.extractfile(m).read().decode(errors="ignore")
+            if f"BOARD={board}" not in body.splitlines():
+                errs.append(f"sysupgrade CONTROL BOARD mismatch: {body!r} "
+                            f"vs dir {board_dir}")
+    return errs
+
+
 MIN_SIZE = 1 * 1024 * 1024
 def fail(m):
     print(f"::error::{m}"); return 1
+
+# UBI deep verify (2026-12-25 sweep, ported from 50xx): EC/VID
+# scan of every PEB + volume-table parse + required volumes
+# non-empty. PEB size is detected, not assumed: the candidate
+# where size is a multiple and every non-erased PEB carries valid
+# EC/VID headers and the layout volume parses.
+_UBI_EC, _UBI_VID, _UBI_LAYOUT, _UBI_VTBL = 0x55424923, 0x55424921, 0x7FFFEFFF, 172
+
+def _ubi_volumes(data, peb_size):
+    """Return {name: has_data} or None if this PEB size does not
+    parse cleanly."""
+    if len(data) % peb_size:
+        return None
+    vols, layout_data = {}, b""
+    for i in range(len(data) // peb_size):
+        peb = data[i * peb_size:(i + 1) * peb_size]
+        if peb == b"\xff" * peb_size:
+            continue
+        if struct.unpack(">I", peb[0:4])[0] != _UBI_EC:
+            return None
+        vid_off, data_off = struct.unpack(">II", peb[16:24])
+        if not (0 < vid_off < data_off < peb_size):
+            return None
+        if struct.unpack(">I", peb[vid_off:vid_off + 4])[0] != _UBI_VID:
+            return None
+        vol_id = struct.unpack(">I", peb[vid_off + 8:vid_off + 12])[0]
+        nonempty = peb[data_off:] != b"\xff" * (peb_size - data_off)
+        vols.setdefault(vol_id, []).append(nonempty)
+        if vol_id == _UBI_LAYOUT:
+            layout_data += peb[data_off:]
+    if _UBI_LAYOUT not in vols or not layout_data:
+        return None
+    table = {}
+    for idx in range(128):
+        rec = layout_data[idx * _UBI_VTBL:(idx + 1) * _UBI_VTBL]
+        if len(rec) < _UBI_VTBL:
+            break
+        reserved, = struct.unpack(">I", rec[0:4])
+        name_len, = struct.unpack(">H", rec[14:16])
+        if reserved == 0 and name_len == 0:
+            continue
+        if not (0 < name_len <= 127):
+            continue
+        try:
+            name = rec[16:16 + name_len].decode("ascii")
+        except UnicodeDecodeError:
+            continue
+        if all(32 <= ord(c) < 127 for c in name):
+            table[idx] = name
+    if not table:
+        return None
+    return {table.get(v, f"<unnamed 0x{v:x}>"): any(flags)
+            for v, flags in vols.items() if v != _UBI_LAYOUT}
+
+def _ubi_errors(path, required):
+    data = open(path, "rb").read()
+    for peb_size in (131072, 65536, 262144, 524288):
+        vols = _ubi_volumes(data, peb_size)
+        if vols is not None:
+            print(f"{path}: UBI PEB {peb_size}, volumes {sorted(vols)}")
+            return [f"{path}: required UBI volume {r!r} missing/empty "
+                    f"(volumes: {sorted(vols)})"
+                    for r in required if not vols.get(r)]
+    return [f"{path}: no PEB size parses as clean UBI "
+            f"(EC/VID/layout check failed)"]
+
 def _verify_main(factory, sysupgrade, initramfs):
     status = 0
     for path in (factory, sysupgrade, initramfs):
@@ -859,13 +1000,17 @@ def _verify_main(factory, sysupgrade, initramfs):
         if size < MIN_SIZE:
             status = fail(f"IMAGE TOO SMALL (<1 MiB): {path} ({size} bytes)")
     if status: return status
-    for path in (factory, initramfs):
-        with open(path, "rb") as f: magic = f.read(4)
-        if magic != b"UBI#":
-            return fail(f"NOT A UBI IMAGE: {path} (magic {magic!r}, expected b'UBI#')")
-    if not tarfile.is_tarfile(sysupgrade):
-        return fail(f"SYSUPGRADE IS NOT A TAR IMAGE: {sysupgrade}")
-    print("=== IMAGES OK (UBI factory/initramfs, tar sysupgrade) ===")
+    # Content, not just magic (2026-12-25 sweep). Volume names
+    # kernel/rootfs are the UbiFit layout; first build with this
+    # gate prints the parsed table either way.
+    for e in _ubi_errors(factory, ("kernel", "rootfs")):
+        status = fail(e)
+    for e in _ubi_errors(initramfs, ("kernel",)):
+        status = fail(e)
+    for e in _sysupgrade_tar_errors(sysupgrade):
+        status = fail(e)
+    if status: return status
+    print("=== IMAGES OK (UBI factory/initramfs deep, tar sysupgrade deep) ===")
     return 0
 
 
