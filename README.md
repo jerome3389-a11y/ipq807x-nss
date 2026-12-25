@@ -9,6 +9,8 @@ Xiaomi/小米 AX3600 的 OpenWrt 固件，Qualcomm NSS 硬件加速。
 > 状态：项目搭建中，未真机验证。
 >
 > 上游：[AgustinLorenzo/openwrt](https://github.com/AgustinLorenzo/openwrt)
+>
+> SQM 为软件版 sqm-scripts：本底包/feed 无 sqm-scripts-nss。
 
 ## 支持的板本
 
