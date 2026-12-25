@@ -818,6 +818,27 @@ def cmd_artifact(argv):
                      "with_clash_api", "with_wireguard"):
             check(f"result:sing-box-has-{_tag}", _tag in _tags)
 
+    # Adblock mirror + update relay result: presets/custom/jsDelivr
+    # must ship, dead ghfast must not; missing marker = FAIL.
+    for rel, markers in [
+        ("www/luci-static/resources/view/adblock/overview.js",
+         ["'adb_mirror'", "'adb_mirror_custom'", "jsdelivr-fastly",
+          "hk.gh-proxy.org", "cdn.gh-proxy.org"]),
+        ("usr/bin/adblock.sh",
+         ["adb_map adb_mirror adb_mirror_custom adb_nftallow",
+          "ZWRT adb_mirror", "jsdelivr.net/gh/AdguardTeam"]),
+        ("etc/config/adblock",
+         ["option adb_mirror", "option adb_mirror_custom"]),
+        ("www/luci-static/resources/view/system/flash.js",
+         ["hk.gh-proxy.org", "gh-proxy.org", "cdn.gh-proxy.org",
+          "relayPrefix"]),
+    ]:
+        p = rf(rel)
+        body = open(p, errors="ignore").read() if root and os.path.exists(p) else ""
+        check(f"result:relay:{rel}",
+              bool(body) and all(m in body for m in markers)
+              and "ghfast" not in body)
+
     # Login-shell result gate (2026-12-24): profile/banner must
     # ship with install placeholders replaced and the exact PATH;
     # missing file = FAIL, never pass. (60xx shipped literal
