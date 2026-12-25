@@ -9,6 +9,8 @@ OpenWrt firmware for the Xiaomi/小米 AX3600 with Qualcomm NSS hardware acceler
 > Status: project scaffold, not yet verified on hardware.
 >
 > Upstream: [AgustinLorenzo/openwrt](https://github.com/AgustinLorenzo/openwrt)
+>
+> SQM is the software sqm-scripts: this base/feed has no sqm-scripts-nss.
 
 ## Supported boards
 
